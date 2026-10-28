@@ -348,8 +348,10 @@ def param_map(meta: dict, cfg: dict, params: dict) -> dict:
             f = sk.SKFitter.FAMILY_MAP.get(sub, sub)
             if f not in fams:
                 fams.append(f)
-        soc = [{"family": f, "key": f"lambda_{el}_{f}", "value": p[f"lambda_{el}_{f}"]}
-               for f in fams if f in ("p", "d", "f") and f"lambda_{el}_{f}" in p]
+        pre = f"lambda_{el}_"
+        soc = [{"family": k[len(pre):], "key": k, "value": p[k]}          # a family, or a subshell block of it
+               for f in fams if f in ("p", "d", "f")
+               for k in sorted(p) if k.startswith(pre) and k[len(pre):][:1] == f]
         sign = -1 if (i < len(moments) and moments[i] is not None and float(moments[i]) < 0) else 1
         exch, seen = [], set()               # one entry per exchange parameter: a family, or a symmetry subshell
         for sub in orbs[i]:

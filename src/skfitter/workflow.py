@@ -1818,6 +1818,7 @@ DEFAULT_FIT_OPTS = {
     "refine_max_nfev": 300, "seed": 0,
     "add_weight_at_symmetry_points": False, "symmetry_weight": 10.0, "symmetry_width": 2,
     "add_weight_at_fermi_bands": False, "fermi_weight": 10.0, "fermi_window": 0.5,
+    "gap_weight": 0.0, "gap_scale": 0.05, "gap_min": 0.005, "gap_max": 0.5, "gap_window": 0.5,
 }
 
 
@@ -1837,6 +1838,9 @@ def fit_kwargs(cfg, opts, initial, bounds, keys) -> dict:
         fermi_weight=float(o["fermi_weight"]), fermi_window=float(o["fermi_window"]),
         workers=int(o.get("workers") or 1), tolerance=float(o.get("tolerance") or 1e-10),
         overlap_floor=None if o.get("overlap_floor") in (None, "") else float(o["overlap_floor"]),
+        gap_weight=float(o.get("gap_weight") or 0.0), gap_scale=float(o.get("gap_scale") or 0.05),
+        gap_min=float(o.get("gap_min") if o.get("gap_min") not in (None, "") else 0.005),
+        gap_max=float(o.get("gap_max") or 0.5), gap_window=float(o.get("gap_window") or 0.5),
     )
     return kw
 

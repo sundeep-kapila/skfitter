@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.0.dev0 (development)
+
+- Spin–orbit coupling per symmetry block: `soc_orbitals` accepts symmetry subshells of the orbital set next to
+  families, as `magnetic_orbitals` does. `{ Ir = ["d_t2g", "d_eg"] }` fits `lambda_Ir_d_t2g` (inside t2g) and
+  `lambda_Ir_d_eg_d_t2g` (between t2g and e_g); `{ Mn = ["pxy", "pz"] }` fits λ inside pxy and between pxy and pz.
+  Blocks in which L vanishes (inside e_g, inside pz) get no parameter. A family listed by name keeps one λ, so
+  configurations and saved fits load unchanged; equal block λ reproduce the one-λ model, and `start_from` a one-λ
+  fit starts every block at the family's value.
+- Gap-weighted fits: new `[fit]` keys `gap_weight` (0 = off), `gap_scale`, `gap_window`, `gap_min`, `gap_max` add
+  residuals for the gaps between neighbouring fitted bands near E_F, weighted towards their relative error. The
+  Berry curvature goes as 1/gap², so these gaps control the anomalous and spin Hall conductivities. The fit report
+  gives the gap errors near E_F (`gaps_near_fermi`: RMS, median relative error, number of band pairs) for every fit.
+
 ## 1.0.0rc5 (2026-10-25, review version)
 
 - Hopping and overlap integrals are resolved by element pair: `v_<El1>_<orbital1>-<El2>_<orbital2>_<integral>_<shell>`

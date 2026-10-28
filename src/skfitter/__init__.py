@@ -6,7 +6,7 @@
 
 Command line: ``skfitter --help``.
 """
-__version__ = "1.0.0rc5"
+__version__ = "1.1.0.dev0"
 __all__ = ["SKFitter", "load_model", "__version__"]
 
 

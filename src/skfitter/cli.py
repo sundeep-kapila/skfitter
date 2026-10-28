@@ -44,7 +44,9 @@ FIT_KEYS = {"method": "method", "starts": "n_starts", "seed": "seed", "workers":
             "maxiter": "maxiter", "popsize": "popsize",
             "k_stride": "k_stride", "refine": "refine", "refine_max_nfev": "refine_max_nfev",
             "fermi_weight": "fermi_weight", "fermi_window": "fermi_window",
-            "symmetry_weight": "symmetry_weight", "symmetry_width": "symmetry_width"}
+            "symmetry_weight": "symmetry_weight", "symmetry_width": "symmetry_width",
+            "gap_weight": "gap_weight", "gap_scale": "gap_scale", "gap_min": "gap_min", "gap_max": "gap_max",
+            "gap_window": "gap_window"}
 # [dft] keys -> project file roles
 DFT_KEYS = {"espresso": {"xml": "qe_xml", "bands_in": "qe_bands_in", "scf": "qe_scf", "projwfc": "qe_projwfc"},
             "vasp": {"vasprun": "vasprun", "kpoints": "kpoints"}}
@@ -273,6 +275,12 @@ def _report(conf, fitter, r, wall):
            "at_bounds": _at_bounds(fitter.opt_params, r.get("bounds"))}
     if r.get("cancelled"):
         out["stopped"] = True                       # Ctrl+C: best parameters so far, not converged
+    try:                                            # the gaps near E_F that control Berry-curvature responses
+        g = fitter.gap_error_report()
+        out["gaps_near_fermi"] = {"rms_meV": round(g["rms_meV"], 2), "median_relative": round(g["median_relative"], 3),
+                                  "n_pairs": g["n_pairs"]}
+    except Exception:  # noqa: BLE001
+        pass
     if fitter.non_orthogonal:
         try:
             out["overlap_min_eig"] = {k: round(v, 4) for k, v in fitter.overlap_conditioning().items()}
@@ -592,6 +600,10 @@ def cmd_fit(conf, args, log):
     if out["at_bounds"]:
         _say(f"Warning: {len(out['at_bounds'])} parameter(s) ended at a bound: {', '.join(out['at_bounds'][:8])}"
              + (" ..." if len(out["at_bounds"]) > 8 else "") + " - widen [fit.bounds] if the bound is not physical")
+    g = out.get("gaps_near_fermi")
+    if g and g["n_pairs"]:
+        _say(f"Gaps near E_F (within 0.5 eV, 5-500 meV): RMS error {g['rms_meV']:.1f} meV, median relative error "
+             f"{100 * g['median_relative']:.0f}% over {g['n_pairs']} band pairs")
     ov = out.get("overlap_min_eig")
     if ov:
         floor = float(getattr(fitter, "overlap_floor", 0.0) or 0.0)

@@ -969,20 +969,50 @@ def magnetic_orbitals_from_params(params):
     return out
 
 
+def soc_key(elem, sub_a, sub_b, soc_orbitals):
+    """The spin-orbit parameter of the block (sub_a, sub_b) of the on-site L.S matrix of element ``elem``, or None.
+
+    ``soc_orbitals`` is None (every p, d and f family carries lambda_<El>_<family>) or {element: [...]} listing orbital
+    families ('p', 'd', 'f') and/or symmetry subshells of the element's orbital set ('d_t2g', 'd_eg', 'pxy', 'pz', ...):
+      * a block with a subshell listed by name has its own lambda: lambda_<El>_<sub> inside one subshell (e.g.
+        lambda_Ir_d_t2g), lambda_<El>_<sub1>_<sub2> between two (names sorted, e.g. lambda_Ir_d_eg_d_t2g);
+      * the other blocks of a listed family share lambda_<El>_<family> (the behaviour without symmetry subshells).
+    So ['d'] with d split into t2g / e_g keeps one lambda for the whole d shell; ['d_t2g', 'd_eg'] gives one lambda
+    inside t2g and one between t2g and e_g (L has no matrix elements inside e_g). Blocks of different families
+    never couple (on-site L.S is diagonal in l)."""
+    fam = _family_of(sub_a)
+    if fam not in ("p", "d", "f") or _family_of(sub_b) != fam:
+        return None
+    if soc_orbitals is None:
+        return f"lambda_{elem}_{fam}"
+    entries = soc_orbitals.get(elem) or ()
+    if (sub_a != fam and sub_a in entries) or (sub_b != fam and sub_b in entries):
+        if sub_a == sub_b:
+            return f"lambda_{elem}_{sub_a}"
+        x, y = sorted((sub_a, sub_b))
+        return f"lambda_{elem}_{x}_{y}"
+    return f"lambda_{elem}_{fam}" if fam in entries else None
+
+
 def check_soc_orbitals(soc_orbitals, orbital_config, family_map):
-    """Errors in ``soc_orbitals`` ({element: ['p', 'd', 'f', ...]}, which orbital families carry on-site spin-orbit
-    coupling) against ``orbital_config``: an entry must be a p, d or f family the element has in the model."""
+    """Errors in ``soc_orbitals`` ({element: ['p', 'd', 'f', 'd_t2g', ...]}, which orbital families or symmetry
+    subshells carry on-site spin-orbit coupling, see soc_key) against ``orbital_config``: an entry must be a p, d or f
+    family the element has in the model, or one of its p, d or f subshells."""
     errs = []
     for elem, fams in (soc_orbitals or {}).items():
         if elem not in orbital_config:
             errs.append(f"{elem} is not in the model")
             continue
-        have = {family_map[s] for s in orbital_config[elem]}
+        subs = list(orbital_config[elem])
+        have = {family_map.get(s, s) for s in subs}
         for f in fams:
-            if f not in ("p", "d", "f"):
-                errs.append(f"{elem} {f!r}: only p, d and f families carry spin-orbit coupling")
-            elif f not in have:
+            fam = family_map.get(f, _family_of(f))
+            if fam not in ("p", "d", "f"):
+                errs.append(f"{elem} {f!r}: only p, d and f orbitals carry spin-orbit coupling")
+            elif f == fam and f not in have:
                 errs.append(f"{elem} has no {f} orbitals in the model")
+            elif f != fam and f not in subs:
+                errs.append(f"{elem} {f!r} is not one of its orbital groups in the model ({', '.join(subs)})")
     return errs
 
 
@@ -2306,12 +2336,11 @@ class SKFitter:
                 if key not in unique_keys:
                     unique_keys.append(key)
                     
-            if self.soc:
-                families = set([self.FAMILY_MAP[sub] for sub in subshells])
-                for fam in families:
-                    if fam in ['p', 'd', 'f'] and self._has_soc(elem, fam):
-                        lam_key = f"lambda_{elem}_{fam}"
-                        if lam_key not in unique_keys:
+            if self.soc:                         # one lambda per family, or per subshell block (soc_key)
+                for sub_a in subshells:
+                    for sub_b in subshells:
+                        lam_key = self._soc_key(elem, sub_a, sub_b)
+                        if lam_key and lam_key not in unique_keys:
                             unique_keys.append(lam_key)
 
             for key, _ in (getattr(self, "onsite_mix_terms", None) or [[]] * (site_idx + 1))[site_idx]:
@@ -2325,6 +2354,21 @@ class SKFitter:
                         unique_keys.append(delta_key)
                             
         return unique_keys
+
+    def _soc_key(self, elem, sub_a, sub_b):
+        """soc_key() of this model, None also for a block in which L vanishes (e.g. inside e_g), so that no
+        parameter is created that cannot change the bands."""
+        cache = self.__dict__.setdefault("_soc_key_cache", {})
+        ck = (elem, sub_a, sub_b, repr(getattr(self, "soc_orbitals", None)))
+        if ck not in cache:
+            key = soc_key(elem, sub_a, sub_b, getattr(self, "soc_orbitals", None))
+            if key is not None:
+                Ls = self._get_angular_momentum_matrices(self.FAMILY_MAP[sub_a])
+                if Ls[0] is None or max(float(np.abs(sub_basis(sub_a) @ L @ sub_basis(sub_b).T).max())
+                                        for L in Ls) < 1e-12:
+                    key = None
+            cache[ck] = key
+        return cache[ck]
 
     def _has_soc(self, elem, fam):
         """Does family ``fam`` of ``elem`` carry on-site spin-orbit coupling (soc_orbitals; None: every p, d, f)?"""
@@ -2408,6 +2452,10 @@ class SKFitter:
                 if fam != m.group(2) and f"{m.group(1)}{fam}" in params:
                     out[k] = float(params[f"{m.group(1)}{fam}"])
                     continue
+            m = re.match(r"^lambda_([A-Z][a-z]?)_([pdf]).+$", k)      # a block lambda <- its family's
+            if m and f"lambda_{m.group(1)}_{m.group(2)}" in params:
+                out[k] = float(params[f"lambda_{m.group(1)}_{m.group(2)}"])
+                continue
             m = re.match(r"^(eta_(?:s_)?)(.+)$", k)
             if m:
                 fk = next((c[2:] for c in coarser_integral_keys(f"v_{m.group(2)}")
@@ -2862,8 +2910,9 @@ class SKFitter:
                         dim_b = self.SUB_ORBITALS[sub_b]['dim']
                         B_b = sub_basis(sub_b)
 
-                        if fam_a == fam_b and fam_a in ['p', 'd', 'f'] and self._has_soc(elem, fam_a):
-                            lam = sk_params.get(f"lambda_{elem}_{fam_a}", 0.0)
+                        lam_key = self._soc_key(elem, sub_a, sub_b) if fam_a == fam_b else None
+                        if lam_key:
+                            lam = sk_params.get(lam_key, 0.0)
                             Lx, Ly, Lz = self._get_angular_momentum_matrices(fam_a)
 
                             if Lx is not None:
@@ -3252,6 +3301,66 @@ class SKFitter:
                                                        / fermi_window) ** 2)
         return W
 
+    GAP_DEFAULTS = {"gap_scale": 0.05, "gap_min": 0.005, "gap_max": 0.5, "gap_window": 0.5}
+
+    def _build_gap_weights(self, gap_weight, gap_scale=0.05, gap_min=0.005, gap_max=0.5, gap_window=0.5):
+        """
+        Weights G[k, n] (n = 0 ... nb-2) of the gap residuals G * (dE_TB - dE_DFT), dE = E_{n+1} - E_n between
+        neighbouring fitted bands at k (see fit(gap_weight=...)):
+
+            G = sqrt(gap_weight) * exp(-(E_mid / gap_window)^2) * gap_scale / (dE_DFT + gap_scale)
+
+        E_mid = the pair's mean DFT energy relative to E_F. A gap much smaller than gap_scale counts with its absolute
+        error, a larger one with gap_scale times its relative error, which is what the Berry curvature
+        (~ 1/dE^2) feels. Pairs with dE_DFT < gap_min (symmetry doublets that DFT splits slightly) or > gap_max,
+        and pairs with a DFT state left out (restrict_to_states), get 0.
+        """
+        if gap_weight < 0 or gap_scale <= 0 or gap_window <= 0 or gap_min < 0 or gap_max <= gap_min:
+            raise ValueError("gap_weight must be >= 0, gap_scale and gap_window > 0 and 0 <= gap_min < gap_max.")
+        dft = np.asarray(self.target_dft_bands, dtype=float)
+        if dft.shape[1] < 2:
+            return None
+        dD = np.diff(dft, axis=1)
+        mid = 0.5 * (dft[:, 1:] + dft[:, :-1])
+        ok = np.isfinite(dD) & (dD >= gap_min) & (dD <= gap_max)
+        with np.errstate(invalid="ignore"):
+            G = np.sqrt(gap_weight) * np.exp(-(np.nan_to_num(mid, nan=1e3) / gap_window) ** 2) \
+                * gap_scale / (np.nan_to_num(dD, nan=1.0) + gap_scale)
+        return np.where(ok, G, 0.0)
+
+    def _gap_residuals(self, E, dft):
+        """Gap residuals (flat) of bands E against dft on the active k-points, or None when gap weighting is off."""
+        G = getattr(self, "_gap_w", None)
+        if G is None:
+            return None
+        idx = getattr(self, "_active_idx", None)
+        G = G if idx is None else G[idx]
+        d = np.diff(np.asarray(E), axis=1) - np.diff(np.asarray(dft), axis=1)
+        return np.where(G > 0, G * np.nan_to_num(d), 0.0).ravel()
+
+    def gap_error_report(self, params=None, gap_window=0.5, gap_min=0.005, gap_max=0.5):
+        """
+        Errors of the gaps dE = E_{n+1} - E_n between neighbouring fitted bands whose mean DFT energy lies within
+        gap_window (eV) of E_F and whose DFT gap is between gap_min and gap_max: RMS absolute error (meV) and median
+        relative error |dE_TB - dE_DFT| / dE_DFT, over all k-points. NaN without such pairs.
+        """
+        params = self.opt_params if params is None else params
+        keep_idx, self._active_idx = getattr(self, "_active_idx", None), None
+        self._active = None
+        try:
+            E, dft = self._selected_bands(params)
+        finally:
+            self._active_idx, self._active = keep_idx, None
+        dft = np.asarray(dft, dtype=float)
+        dD, dT = np.diff(dft, axis=1), np.diff(np.asarray(E), axis=1)
+        mid = 0.5 * (dft[:, 1:] + dft[:, :-1])
+        sel = np.isfinite(dD) & (dD >= gap_min) & (dD <= gap_max) & (np.abs(np.nan_to_num(mid, nan=1e3)) < gap_window)
+        if not sel.any():
+            return {"rms_meV": float("nan"), "median_relative": float("nan"), "n_pairs": 0}
+        err = dT[sel] - dD[sel]
+        return {"rms_meV": 1000.0 * float(np.sqrt(np.mean(err ** 2))),
+                "median_relative": float(np.median(np.abs(err) / dD[sel])), "n_pairs": int(sel.sum())}
+
     def _active_sqrt_weights(self):
         w = getattr(self, "_sqrt_weights", None)
         if w is None:
@@ -3290,6 +3399,9 @@ class SKFitter:
             if w is not None:
                 d = d * w
             total_loss = float(np.sum(d ** 2)) + float(np.sum(self._overlap_penalty(self._param_vec_to_dict(param_vec)) ** 2))
+            g = self._gap_residuals(E, dft)
+            if g is not None:
+                total_loss += float(np.sum(g ** 2))
             return total_loss if np.isfinite(total_loss) else 1e9
         except Exception:
             return 1e9
@@ -3300,6 +3412,9 @@ class SKFitter:
             w = self._active_sqrt_weights()
             d = np.where(np.isnan(dft), 0.0, E - dft)       # NaN: DFT state left out (restrict_to_states)
             r = (d if w is None else d * w).ravel()
+            g = self._gap_residuals(E, dft)
+            if g is not None:
+                r = np.concatenate([r, g])
             if self.non_orthogonal and float(getattr(self, "overlap_floor", 0.0) or 0.0) > 0:
                 r = np.concatenate([r, self._overlap_penalty(self._param_vec_to_dict(param_vec))])
             if not np.all(np.isfinite(r)):
@@ -3309,6 +3424,8 @@ class SKFitter:
             nk = len(getattr(self, "_active_idx", None) if getattr(self, "_active_idx", None) is not None
                      else self.kpoints)
             n = nk * len(self.target_tb_band_indices)
+            if getattr(self, "_gap_w", None) is not None:
+                n += nk * (len(self.target_tb_band_indices) - 1)
             if self.non_orthogonal and float(getattr(self, "overlap_floor", 0.0) or 0.0) > 0:
                 n += nk
             return np.full(n, 1e3)
@@ -3353,7 +3470,8 @@ class SKFitter:
             k_stride=1, refine=True, refine_max_nfev=300, method="ls", n_starts=8, seed=None,
             add_weight_at_symmetry_points=False, add_weight_at_fermi_bands=False,
             symmetry_weight=10.0, symmetry_width=2, fermi_weight=10.0, fermi_window=0.5, workers=None,
-            tolerance=None, overlap_floor=None):
+            tolerance=None, overlap_floor=None, gap_weight=0.0, gap_scale=0.05, gap_min=0.005, gap_max=0.5,
+            gap_window=0.5):
         """
         Fit the Slater-Koster parameters to the DFT bands.
 
@@ -3379,6 +3497,11 @@ class SKFitter:
                       weighted by 1 + (fermi_weight - 1) exp(-(E_DFT/fermi_window)^2) with E_DFT relative to E_F
                       in eV, i.e. up to fermi_weight for bands within ~fermi_window eV of E_F
         If both are on the weights multiply, so the near-E_F bands at the high-symmetry points count the most.
+        gap_weight > 0 adds residuals for the gaps between neighbouring fitted bands near E_F (see
+                      _build_gap_weights): sqrt(gap_weight) exp(-(E_mid/gap_window)^2) gap_scale/(dE_DFT + gap_scale)
+                      (dE_TB - dE_DFT) for every pair with gap_min <= dE_DFT <= gap_max. The Berry curvature goes as
+                      1/dE^2, so these residuals fit the small spin-orbit and exchange gaps near E_F that control the
+                      anomalous and spin Hall conductivities. 0 (the default): off, as before.
         The reported RMSE values are always the plain (unweighted) errors; fit_error_report() gives them
         separately for all bands, at the symmetry points and near E_F. Note that fit_or_load() re-uses saved
         parameters unless force_refit=True.
@@ -3389,6 +3512,13 @@ class SKFitter:
             self.fit_tolerance = float(tolerance)
         if overlap_floor is not None:
             self.overlap_floor = float(overlap_floor)
+        self._gap_w = None
+        if gap_weight and float(gap_weight) > 0:
+            self._gap_w = self._build_gap_weights(float(gap_weight), float(gap_scale), float(gap_min),
+                                                  float(gap_max), float(gap_window))
+            if self._gap_w is not None:
+                print(f"[INFO] Gap-weighted fit: {int((self._gap_w > 0).sum())} neighbouring-band gaps "
+                      f"({gap_min:g}-{gap_max:g} eV, within ~{gap_window:g} eV of E_F) fitted with weight {gap_weight:g}.")
         if method not in ("de", "ls"):
             raise ValueError("method must be 'de' or 'ls'")
         if fit_eta is not None: self.fit_eta = fit_eta

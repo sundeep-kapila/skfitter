@@ -93,7 +93,7 @@ Files may be gzipped (`.gz`).
 | `neighbours` | 3 | number of neighbour shells of the cell (sets the bond cutoff: shell N + 0.1 Å) |
 | `hopping` | `"decay"` | `"decay"`: V(r) = V₀ (d₀/r)^η per element pair (d₀ = the pair's nearest bond); `"shell"`: an independent integral per shell of each element pair |
 | `soc` | `false` | on-site spin–orbit coupling λ per element and orbital family |
-| `soc_orbitals` | all | the p, d, f families that carry λ when `soc = true`, e.g. `{ Bi = ["p"], Eu = ["d"] }` (Eu 4f left out, as for a scalar-relativistic pseudopotential); elements not listed get none |
+| `soc_orbitals` | all | the p, d, f families that carry λ when `soc = true`, e.g. `{ Bi = ["p"], Eu = ["d"] }` (Eu 4f left out, as for a scalar-relativistic pseudopotential); elements not listed get none. Symmetry subshells of the orbital set may be named instead of (or next to) a family to give each block of L·S its own λ: `{ Ir = ["d_t2g", "d_eg"] }` fits λ inside t2g and λ between t2g and e_g (L has no matrix elements inside e_g); `{ Mn = ["pxy", "pz"] }` fits λ inside pxy and between pxy and pz (the λ‖ / λ⊥ of an axial site). A family next to one of its subshells covers the other blocks. Equal block λ give exactly the one-λ model, and `start_from` a one-λ fit starts every block at the family's λ |
 | `overlap` | `false` | non-orthogonal model with fitted overlap integrals |
 | `electrons` | from DFT | number of electrons in the model (sets the Fermi level of the model) |
 | `fit_eta` | `true` | fit the decay exponents η (decay law; for shells, the scaling of bonds off their shell distance) |
@@ -121,7 +121,8 @@ element pair: `_0` is the pair's nearest bond, `_1` its next distance, and so on
 of every pair). With `hopping = "decay"`, `_0` is V₀ at the pair's nearest bond d₀ and
 `eta_<El1>_<orbital1>-<El2>_<orbital2>_<integral>` its exponent. Overlaps are `s_...` and `eta_s_...`. On-site
 energies are `e_orbit<n>_<El>_<orbital>` (n = the equivalence class of the site), spin–orbit couplings
-`lambda_<El>_<family>` and exchange splittings `delta_spin_<El>_<orbital>`.
+`lambda_<El>_<family>`, or per subshell block `lambda_<El>_<orbital>` (inside one group, e.g. `lambda_Ir_d_t2g`) and
+`lambda_<El>_<orbital1>_<orbital2>` (between two, names sorted, e.g. `lambda_Ir_d_eg_d_t2g`), and exchange splittings `delta_spin_<El>_<orbital>`.
 
 Fits saved before version 1.0.0rc5 used one integral per orbital pair for all element pairs (`v_dds_0`,
 `v_pz.dz2.s_1`, shells counted over the whole cell). `start_from`, `skfitter check` and model files read them and
@@ -142,6 +143,9 @@ rename the integrals for the element pairs with the same bands.
 | `k_stride` | 1 | use every n-th k-point |
 | `fermi_weight`, `fermi_window` | 1, 0.5 | weight w_F of bands near E_F: w = 1 + (w_F − 1) exp(−(E/ε_F)²) |
 | `symmetry_weight`, `symmetry_width` | 1, 2 | weight w_S at the high-symmetry points (and that many neighbours) |
+| `gap_weight` | 0 (off) | adds a residual for the gap ΔE = E₍ₙ₊₁₎ − Eₙ between every pair of neighbouring fitted bands near E_F: √w_G · exp(−(E_mid/ε_G)²) · Δ₀/(ΔE_DFT + Δ₀) · (ΔE_TB − ΔE_DFT). The Berry curvature goes as 1/ΔE², so the anomalous and spin Hall conductivities depend on the small spin–orbit and exchange gaps near E_F, which a fit of absolute energies (`fermi_weight`) does not target: a common shift of two bands costs as much as a wrong splitting. Gaps well below Δ₀ count with their absolute error, larger ones with Δ₀ times their relative error. Try 5–20 |
+| `gap_scale`, `gap_window` | 0.05, 0.5 | Δ₀ and ε_G above (eV); E_mid is the pair's mean DFT energy relative to E_F |
+| `gap_min`, `gap_max` | 0.005, 0.5 | only pairs with gap_min ≤ ΔE_DFT ≤ gap_max (eV) are used; gap_min leaves out symmetry doublets (Kramers or P·T pairs) that an unsymmetrised DFT run splits by a few meV |
 | `start_set` | `"harrison"` | starting values and bounds: a bundled set (`skfitter params`) or `"default"` |
 | `start_from` | none | a `*_fit.json` / `*_fit.txt` of an earlier fit (a warm start; a decay-law fit can start a shell model, a whole-shell fit a split model). Its values take precedence over `[fit.initial]`, which then only starts the parameters the earlier fit lacks (a note lists any it ignores); `[fit.bounds]` are widened to include the start values; `[fit.fix]` still fixes |
 | `[fit.initial]` | | starting values, `key = value` |

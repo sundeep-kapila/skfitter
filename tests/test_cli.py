@@ -218,3 +218,19 @@ def test_ctrl_c_requests_a_stop_then_aborts():
     assert s()
     with _pt.raises(KeyboardInterrupt):
         s._handler(2, None)
+
+
+def test_gap_weight_keys(config, tmp_path):
+    """[fit] gap_weight, gap_scale, gap_min, gap_max, gap_window reach SKFitter.fit (0 / absent: off)."""
+    from skfitter import workflow as J
+    from skfitter.cli import load_config
+    text = open(config, encoding="utf-8").read().replace("[fit]\nstarts = 2",
+                                                         "[fit]\nstarts = 2\ngap_weight = 8\ngap_scale = 0.03\n"
+                                                         "gap_min = 0.002\ngap_max = 0.4\ngap_window = 0.7")
+    p = tmp_path / "gap.toml"
+    p.write_text(text, encoding="utf-8")
+    c = load_config(str(p))
+    kw = J.fit_kwargs(c["cfg"], c["opts"], {}, {}, [])
+    assert (kw["gap_weight"], kw["gap_scale"], kw["gap_min"], kw["gap_max"], kw["gap_window"]) == (8, 0.03, 0.002, 0.4, 0.7)
+    kw0 = J.fit_kwargs(load_config(config)["cfg"], load_config(config)["opts"], {}, {}, [])
+    assert kw0["gap_weight"] == 0.0
