@@ -49,7 +49,7 @@ not show (Mn3Ir: fits of similar path error gave anomalous Hall conductivities f
 
 | Metric | What it compares | Grade (provisional) |
 | --- | --- | --- |
-| M1 | band RMSE at off-path DFT k-points the fit did not use (`[dft.extra]`: all of them for a fit made without them, else the held-out ones) and its ratio to the path RMSE | green ≤ 1.25× and ≤ 50 meV; amber ≤ 1.6× and ≤ 100 meV |
+| M1 | band RMSE at off-path DFT k-points the fit did not use (`[dft.extra]`: all of them for a fit made without them, else the held-out ones) (its ratio to the path RMSE is reported, not graded) | ≤ 60 meV; amber ≤ 100 meV |
 | M2 | gaps between neighbouring bands (5–500 meV): RMS, median relative error, and model/DFT ratio of the 5–50 meV gaps (graded when there are ≥ 10) on the path and the unseen points; a pair the model keeps degenerate (< 0.5 meV, Kramers or P·T) with a DFT gap below 10 meV is a doublet split by an unsymmetrised DFT run and is left out | median ≤ 15% and ratio within 1.5×; amber ≤ 30%, 2× |
 | M3 | orbital character of each state: weights on the model's (element, l) families from the model's Löwdin eigenvector and from the DFT projections (`[dft] projwfc`, `[dft.extra] projwfc`), total-variation distance (0 same, 1 nothing in common); families without a projection state in the pseudopotential are left out, and states with < 50% weight on the model's families go to M4 | median ≤ 0.10; amber ≤ 0.20 |
 | M4 | DFT weight on projected families the model lacks (graded); weight on no projected orbital (reported) | ≤ 3%; amber ≤ 8% |
@@ -59,7 +59,8 @@ The overall verdict is the worst of M1–M3; M4 and M7 are flagged. Calibration 
 the SKFitter paper, whose AHC and SHC are within 16% and 5% of first-principles values, are green on M2–M4 (gap median
 error 9% and 5%; Fe small-gap ratio 0.85 over 39 gaps; character median 0.00 and 0.01); the Mn3Ir models, whose AHC
 is about 2× off, are red on M2 (median 23–35%, small gaps 2.7–3.4× too large). M3 separates less sharply for
-one-element crystals (few channels); M1 is not yet calibrated. Output: the summary and `<name>_confidence.json`
+one-element crystals (few channels). M1 was checked on off-path grids (Fe 10³, Pt 16³): the unseen RMSE near E_F
+is 38 and 49 meV, about 3× the path RMSE for both, so only the absolute value is graded. Output: the summary and `<name>_confidence.json`
 (all numbers, the channels that are off on average, the states with the most different character). A fit made with
 `[dft.extra]` records its held-out k-points in `<name>_settings.json`; M1 uses exactly those.
 

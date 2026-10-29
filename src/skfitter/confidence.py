@@ -28,7 +28,9 @@ worst of M1, M2 and M3 (M4 and M7 are flagged when not green). Calibration (path
 models of the SKFitter paper, whose AHC / SHC are within 16% / 5% of first-principles values, are green on M2-M4
 (gap median 9% / 5%, Fe small-gap ratio 0.85 over 39 gaps; character median 0.00 / 0.01); the Mn3Ir models, whose
 AHC is ~2x off, are red on M2 (median 23-35%, small gaps 2.7-3.4x too large). M3 separates less sharply for
-one-element crystals (few channels), and M1 still needs off-path data for Fe and Pt.
+one-element crystals (few channels). M1 (off-path grids, Fe 10^3 and Pt 16^3): the unseen RMSE near E_F is 38 and
+49 meV, about 3x the path RMSE for both, so M1 is graded on the absolute RMSE and the ratio is only reported; Mn3Ir
+fits without off-path data reach 92-116 meV.
 """
 from __future__ import annotations
 
@@ -36,8 +38,8 @@ import numpy as np
 
 THRESHOLDS = {
     # metric: (green if <=, amber if <=) ; larger is worse
-    "M1_ratio": (1.25, 1.6),             # unseen-point RMSE near E_F / path RMSE near E_F
-    "M1_rmse_meV": (50.0, 100.0),        # unseen-point RMSE near E_F
+    "M1_rmse_meV": (60.0, 100.0),        # unseen-point RMSE near E_F (the ratio to the path RMSE is reported only:
+                                         # ~3x for the Fe and Pt paper models, whose AHC/SHC are good)
     "M2_median_relative": (0.15, 0.30),  # median |gap error| / gap near E_F
     "M2_small_gap_log_ratio": (np.log(1.5), np.log(2.0)),   # |log(model/DFT)| of the 5-50 meV gaps (median)
     "M3_median_tvd": (0.10, 0.20),       # median total-variation distance of the orbital character
@@ -285,7 +287,7 @@ def report(fitter, dft_path, dft_extra=None, extra_fitted=False, test_index=None
     # ---- M1
     if unseen:
         ratio = unseen["rmse_near_meV"] / path_rms if path_rms > 0 else float("nan")
-        g = _worst(_grade(ratio, "M1_ratio"), _grade(unseen["rmse_near_meV"], "M1_rmse_meV"))
+        g = _grade(unseen["rmse_near_meV"], "M1_rmse_meV")
         out["metrics"]["M1"] = {"title": "bands at unseen off-path k-points", "path_rmse_near_meV": path_rms,
                                 "unseen_rmse_near_meV": unseen["rmse_near_meV"], "ratio": ratio,
                                 "path_rmse_1eV_meV": path_rms1, "unseen_rmse_1eV_meV": unseen["rmse_1eV_meV"],
@@ -418,6 +420,6 @@ def summary_lines(rep):
              + (f", limited by {', '.join(rep['limited_by'])}" if rep["limited_by"] else "")
              + (f"; flags: {', '.join(rep['flags'])}" if rep["flags"] else "")
              + ". Thresholds: M2-M4 checked on Fe, Pt (AHC/SHC within 16% / 5% of first principles: green) "
-               "and Mn3Ir (AHC ~2x off: red); M1 not yet calibrated.")
+               "and Mn3Ir (AHC ~2x off: red); M1 on the Fe and Pt off-path grids.")
     L += [f"Note: {n}" for n in rep["notes"]]
     return L
