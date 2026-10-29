@@ -852,6 +852,49 @@ def cmd_run(conf, args, log):
     return 0
 
 
+def cmd_export(conf, args, log):
+    """The saved fit as Wannier90 files (_hr.npz, _hr.dat, _tb.dat, _centres.xyz) and the band check of the written
+    model against SKFitter's bands (and the DFT bands): <name>_wannier_check.json and <name>_wannier_bands.png."""
+    from skfitter import wannier as W
+    r = _load_fit(conf, log)
+    fitter = r["fitter"]
+    mesh = None
+    if args.mesh:
+        if args.mesh == ["auto"]:
+            mesh = "auto"
+        else:
+            vals = [int(x) for x in args.mesh]
+            mesh = vals * 3 if len(vals) == 1 else vals
+            if len(mesh) != 3:
+                raise ConfigError("--mesh takes 'auto', one number or three numbers")
+    out_dir = conf["output"]
+    name = conf["name"]
+    with J_captured(log):
+        info = W.export(fitter, out_dir, name, mesh=mesh, absolute=args.absolute, tol=args.tol * 1e-3, cut=args.cut,
+                        max_text_mb=args.max_mb, formats=tuple(args.format), log=_say)
+    what = "exact" if info["mesh"] is None else f"Löwdin H(k) sampled on {'x'.join(map(str, info['mesh']))}"
+    _say(f"Wannier90 model: {info['D']} orbitals (spin included), {info['n_R']} R blocks, {what}; energies "
+         + ("absolute (E_F added)" if args.absolute else "relative to E_F"))
+    src = info["files"].get("npz") or info["files"].get("hr")
+    png = os.path.join(out_dir, f"{name}_wannier_bands.png")
+    rep = W.compare_bands(fitter, src, absolute=args.absolute, png=png,
+                          title=f"{name}: SKFitter vs written Wannier90 model")
+    path = W.write_report(os.path.join(out_dir, f"{name}_wannier_check.json"), info, rep)
+    for k, v in rep["sets"].items():
+        _say(f"Bands, written model - SKFitter, {k} ({v['n_k']} k): within 1 eV of E_F RMS {v['rms_near_fermi_meV']:.3g} "
+             f"/ max {v['max_near_fermi_meV']:.3g} meV; all bands RMS {v['rms_meV']:.3g} / max {v['max_meV']:.3g} meV")
+    d = rep["vs_dft_path"]
+    _say(f"Against DFT on the path: SKFitter {d['skfitter_rmse_meV']:.1f} meV ({d['skfitter_near_fermi_meV']:.1f} "
+         f"within 1 eV), written model {d['written_rmse_meV']:.1f} meV ({d['written_near_fermi_meV']:.1f})")
+    _say("Wrote " + ", ".join(os.path.basename(p) for p in list(info["files"].values()) + [path, png]))
+    return 0
+
+
+def J_captured(log):
+    from skfitter import workflow as J
+    return J.captured(log)
+
+
 def cmd_params(_conf, _args, _log):
     from skfitter import params as SP
     for k, s in SP.bundled_sets().items():
@@ -861,7 +904,7 @@ def cmd_params(_conf, _args, _log):
 
 COMMANDS = {"info": cmd_info, "character": cmd_character, "check": cmd_check, "fit": cmd_fit, "bands": cmd_bands,
             "berry": cmd_berry,
-            "run": cmd_run, "params": cmd_params}
+            "run": cmd_run, "params": cmd_params, "export": cmd_export}
 
 
 def build_parser():
@@ -901,6 +944,16 @@ def build_parser():
     p.add_argument("--workers", type=int, help="threads over k-point blocks for conductivities (default 1)")
     p = add("run", "fit, then every [[property]]")
     p.add_argument("--workers", type=int, help="threads for the least-squares Jacobian (default 1)")
+    p = add("export", "the saved fit as a Wannier90 model (_hr.npz, _hr.dat, _tb.dat, _centres.xyz) + band check")
+    p.add_argument("--mesh", nargs="+", help="non-orthogonal models: k-mesh for the Löwdin H(R), 'auto' (default) "
+                                             "or n or n1 n2 n3")
+    p.add_argument("--tol", type=float, default=1.0,
+                   help="--mesh auto: RMS band error within 1 eV of E_F to reach (meV, default 1)")
+    p.add_argument("--cut", type=float, default=1e-5, help="drop R blocks whose largest element is below this (eV)")
+    p.add_argument("--absolute", action="store_true", help="absolute energies (add E_F); default: relative to E_F")
+    p.add_argument("--max-mb", type=float, default=500.0, help="largest text file to write (MB, default 500)")
+    p.add_argument("--format", nargs="+", default=["npz", "hr", "tb"], choices=["npz", "hr", "tb"],
+                   help="files to write (default all)")
     add("params", "list the bundled parameter sets", config=False)
     return ap
 

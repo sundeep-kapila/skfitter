@@ -12,6 +12,8 @@ skfitter fit        CONFIG [--workers N]              fit the model
 skfitter bands      CONFIG                            bands of the saved fit (no refit)
 skfitter berry      CONFIG [--only TYPE ...] [--index N ...] [--workers N]  the [[property]] calculations on the saved fit
 skfitter run        CONFIG                            fit, then every [[property]]
+skfitter export     CONFIG [--mesh auto|N|N N N] [--tol MEV] [--absolute] [--max-mb MB] [--format npz hr tb]
+                                                      the saved fit as a Wannier90 model, with a band check
 skfitter params                                       the bundled parameter sets
 ```
 
@@ -21,6 +23,22 @@ error in the configuration and 1 for a failed calculation.
 Ctrl+C during `skfitter fit` stops the fit at the next band evaluation (with `--workers`, after the current
 Jacobian) and saves the best parameters found so far, with the bands and the report as usual; the report is marked
 `"stopped": true`. A second Ctrl+C aborts at once without saving.
+
+`export` writes `<name>_hr.npz` (compressed: R, H(R), lattice, orbital centres), the Wannier90 files
+`<name>_hr.dat` and `<name>_tb.dat` (H(R) and the position matrix, diagonal at R = 0: the orbital centres) and
+`<name>_centres.xyz`, then reads the written model back and compares its bands with SKFitter's on the DFT path, on
+the `[dft.extra]` k-points and on 200 random k-points, and both with the DFT bands on the path
+(`<name>_wannier_check.json`, `<name>_wannier_bands.png`: bands and the largest difference along the path).
+Conventions: H(k) = Σ_R e^{ik·R} H(R) with lattice vectors R (Wannier90's periodic gauge; SKFitter's orbital-centre
+gauge differs by the phases e^{ik·c}, which a Berry-phase code recovers from the centres); energies relative to E_F
+(`--absolute` adds E_F); basis site by site, each site's orbitals spin up, then spin down.
+An orthogonal model is written exactly (its fitted on-site and hopping blocks; the check gives ~1e-11 meV). A
+non-orthogonal model is written as its Löwdin-orthogonalised H, which has an infinite range: it is sampled on a
+k-mesh, Fourier transformed and every element put on its nearest image (Wannier90's `use_ws_distance`); `--mesh
+auto` (default) raises the mesh (12, 16, 20, ...) until the bands within 1 eV of E_F agree to `--tol` (RMS, meV).
+The range grows as S(k) approaches singular: Mn3Ir (smallest eigenvalue of S 0.15) needs 16×16×16 for 0.3 meV,
+with ~4300 R blocks, so its text files would be ~1 GB and are skipped above `--max-mb` (500); the `.npz` holds the
+same model.
 
 `--k` takes a label of the DFT path (`Γ` or `G`, `K`, `M`, ...) or three fractional coordinates (`"0.5 0 0"`); the
 orbital projections exist on the DFT path only, so the nearest path point is used. `--bands fit` (default) shows the

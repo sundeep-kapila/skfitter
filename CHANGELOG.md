@@ -8,6 +8,12 @@
   Blocks in which L vanishes (inside e_g, inside pz) get no parameter. A family listed by name keeps one λ, so
   configurations and saved fits load unchanged; equal block λ reproduce the one-λ model, and `start_from` a one-λ
   fit starts every block at the family's value.
+- `skfitter export`: the saved fit as a Wannier90 model (`_hr.npz`, `_hr.dat`, `_tb.dat`, `_centres.xyz`) and a
+  band check of the written model (read back from the file) against SKFitter's bands on the path, the extra
+  k-points and random k-points, and against DFT (`_wannier_check.json`, `_wannier_bands.png`). Orthogonal models
+  are exact; non-orthogonal models are written as the Löwdin H, sampled on a mesh chosen automatically for a band
+  tolerance (`--mesh auto`, `--tol`), with Wigner-Seitz images. Restored and adapted from the Wannier90 writer
+  removed before 1.0.0rc5 (skfitter.wannier).
 - Band data off the k-path: `[dft.extra]` (xml, weight, holdout, seed) adds a second QE bands run at listed
   k-points (e.g. a uniform grid off the path, same SCF) to the fit, with a held-out fraction that is only reported.
   The fit report gives `extra_kpoints` (RMSE, near-E_F RMSE and gap errors for the fitted and held-out points).

@@ -122,6 +122,15 @@ def test_run_and_bands(config):
     assert "Chern number (winding of the summed centres): +0.000" in out or "Chern number (winding of the summed centres): -0.000" in out
     code, out = run("bands", config)
     assert code == 0 and "RMSE" in out
+    # Wannier90 export of the saved (non-orthogonal) fit: Löwdin H(R) on an automatic mesh, band check
+    code, out = run("export", config, "--tol", "0.5")
+    assert code == 0, out
+    with open(os.path.join(out_dir, "hbn_wannier_check.json"), encoding="utf-8") as f:
+        chk = json.load(f)
+    assert chk["mesh"] and chk["sets"]["random"]["rms_near_fermi_meV"] < 2.0
+    assert abs(chk["vs_dft_path"]["written_rmse_meV"] - chk["vs_dft_path"]["skfitter_rmse_meV"]) < 2.0
+    for name in ("hbn_hr.npz", "hbn_hr.dat", "hbn_tb.dat", "hbn_centres.xyz", "hbn_wannier_bands.png"):
+        assert os.path.isfile(os.path.join(out_dir, name)), name
 
 
 def test_start_from_takes_precedence_over_initial(config):

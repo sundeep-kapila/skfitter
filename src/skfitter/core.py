@@ -3387,7 +3387,15 @@ class SKFitter:
         test = np.zeros(len(k), bool)
         n_test = int(round(float(holdout) * len(k)))
         if n_test:
-            test[np.random.default_rng(int(seed)).choice(len(k), n_test, replace=False)] = True
+            # symmetry copies (bands equal to an earlier point's within 1 meV, e.g. check points) stay in the fit,
+            # so that a held-out point is never a copy of a fitted one
+            Dn = np.nan_to_num(D, nan=0.0)
+            copy = np.zeros(len(k), bool)
+            for i in range(1, len(k)):
+                copy[i] = bool((np.abs(Dn[:i] - Dn[i][None, :]).max(axis=1) < 1e-3).any())
+            pool = np.nonzero(~copy)[0]
+            n_test = min(n_test, len(pool))
+            test[np.random.default_rng(int(seed)).choice(pool, n_test, replace=False)] = True
         self.extra = {"label": str(label), "weight": float(weight), "holdout": float(holdout), "seed": int(seed),
                       "k_fit": k[~test], "dft_fit": D[~test], "k_test": k[test], "dft_test": D[test]}
         self._extra_phase = {}
