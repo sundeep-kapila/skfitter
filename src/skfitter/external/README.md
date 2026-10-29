@@ -6,4 +6,4 @@ separate program: SKFitter never imports it or WannierBerri, but runs it with th
 process (`skfitter wbcheck`) and reads the JSON. It imports only numpy and WannierBerri and is licensed under the
 GNU General Public License, version 2 or (at your option) any later version (SPDX: GPL-2.0-or-later); the rest of
 SKFitter is AGPL-3.0-only. WannierBerri is not distributed with SKFitter: install it yourself
-(`pip install wannierberri`, release 26 or later) to use `skfitter wbcheck`.
+(`pip install wannierberri numba`, release 26 or later; WannierBerri 26.10 needs numba but does not install it) to use `skfitter wbcheck`.

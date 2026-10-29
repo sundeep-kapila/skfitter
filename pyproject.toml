@@ -35,7 +35,7 @@ dependencies = [
 test = ["pytest>=7"]
 # optional cross-check of the Berry-phase results (skfitter wbcheck); WannierBerri is GPL-2.0, a separate program
 # that SKFitter runs in its own process (skfitter/external/wb_bridge.py) and never imports
-wannierberri = ["wannierberri>=26"]
+wannierberri = ["wannierberri>=26", "numba"]          # numba: needed by WannierBerri 26.10 but not declared by it
 
 [project.scripts]
 skfitter = "skfitter.cli:main"

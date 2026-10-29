@@ -49,7 +49,7 @@ T = 0 and without adaptive refinement, so that both evaluate the same Fermi-sea 
 to round-off (Mn3Ir, 20³: 5e-5 S/cm), a non-orthogonal one to the accuracy of its sampled Löwdin H(R) (`--tol`). The
 spin current is the symmetrised {σ, v}/2 of the tight-binding basis in both (WannierBerri's `simple` spin current).
 Output: a table at E_F, the wall times, `<name>_wbcheck.json` (all Fermi energies) and `<name>_wbcheck.png`.
-WannierBerri (GPL-2.0, release 26 or later) is not part of SKFitter: install it yourself (`pip install wannierberri`,
+WannierBerri (GPL-2.0, release 26 or later) is not part of SKFitter: install it yourself (`pip install wannierberri numba`; release 26.10 needs numba but does not install it;
 or `pip install skfitter[wannierberri]`). SKFitter never imports it; it runs the separate program
 `skfitter/external/wb_bridge.py` (GPL-2.0-or-later) in its own process and reads the JSON it writes. Both codes run
 on one core unless `--workers` is given for SKFitter.

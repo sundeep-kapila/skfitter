@@ -481,6 +481,11 @@ def run_wannierberri(npz, workdir, nk, efermi, ahc=True, spin=None, nkfft=None, 
         f.write(r.stdout + "\n" + r.stderr)
     if r.returncode != 0:
         tail = "\n".join((r.stderr or r.stdout).strip().splitlines()[-8:])
+        import re
+        miss = re.findall(r"No module named '([\w.]+)'", r.stderr or "")
+        if miss:
+            mod = miss[-1].split(".")[0]
+            tail = (f"WannierBerri needs the package '{mod}', which is not installed: pip install {mod}\n" + tail)
         if r.returncode in (-9, 137):
             tail = ("killed by the system, most likely out of memory: use a smaller FFT sub-grid (--nkfft) or a "
                     "coarser Löwdin mesh (--tol)\n" + tail)
