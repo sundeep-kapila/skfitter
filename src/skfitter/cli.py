@@ -890,6 +890,134 @@ def cmd_export(conf, args, log):
     return 0
 
 
+def _shc_components(items):
+    out = []
+    for it in items or []:
+        s, _, ab = str(it).partition(":")
+        if s not in "xyz" or len(s) != 1 or len(ab) != 2 or any(c not in "xyz" for c in ab):
+            raise ConfigError(f"--shc {it!r}: use spin:alpha beta, e.g. z:xy")
+        out.append((s, ab[0], ab[1]))
+    return out
+
+
+def cmd_wbcheck(conf, args, log):
+    """AHC (and SHC components) of the saved fit from SKFitter and from WannierBerri on the same k-mesh and Fermi
+    energies (T = 0, no refinement), with the wall times: <name>_wbcheck.json and <name>_wbcheck.png."""
+    import time
+
+    import numpy as np
+
+    from skfitter import wannier as W
+    st = W.wannierberri_status()
+    if not st["ok"]:
+        _say(st["message"])
+        return 1
+    r = _load_fit(conf, log)
+    f = r["fitter"]
+    name, out_dir = conf["name"], conf["output"]
+    work = os.path.join(out_dir, f"{name}_wbcheck")
+    nk = [int(x) for x in args.nk] * (3 if len(args.nk) == 1 else 1)
+    ef = np.union1d(np.linspace(args.emin, args.emax, int(args.ne)), [0.0])
+    shc = _shc_components(args.shc)
+    if args.workers:
+        f.k_workers = int(args.workers)
+    _say(f"WannierBerri {st['version']}; k-mesh {nk[0]}x{nk[1]}x{nk[2]}, {len(ef)} Fermi energies "
+         f"({ef[0]:+.2f} ... {ef[-1]:+.2f} eV), T = 0, no refinement")
+    with J_captured(log):
+        info = W.export(f, work, name, formats=("npz",), tol=args.tol * 1e-3, log=log)
+    band = W.compare_bands(f, info["files"]["npz"], n_random=100)
+    if info["mesh"] is not None:
+        _say(f"Model for WannierBerri: Löwdin H(R) on {'x'.join(map(str, info['mesh']))}, {info['n_R']} R blocks, "
+             f"bands within 1 eV of E_F {band['sets']['random']['rms_near_fermi_meV']:.2f} meV RMS from SKFitter's")
+    res = {"nk": nk, "efermi": ef.tolist(), "wannierberri": st["version"], "model_mesh": info["mesh"],
+           "n_R": info["n_R"], "band_check": band["sets"], "ahc": {}, "shc": {}, "seconds": {}}
+    t0 = time.time()
+    sk_ahc = {}
+    with J_captured(log):
+        for c in "xyz":
+            _, _, o = f.compute_anomalous_hall_conductivity(nk=tuple(nk), component=c, efermi_range=(ef[0], ef[-1]),
+                                                            num_efermi=len(ef), smearing=0.0, refine=False,
+                                                            show=False)
+            sk_ahc[c] = np.interp(ef, o["efermi"], o["sigma"])
+    res["seconds"]["skfitter_ahc"] = time.time() - t0
+    t0 = time.time()
+    sk_shc = {}
+    with J_captured(log):
+        for s, a, b in shc:
+            _, _, o = f.compute_spin_hall_conductivity(nk=tuple(nk), spin=s, alpha=a, beta=b,
+                                                       efermi_range=(ef[0], ef[-1]), num_efermi=len(ef),
+                                                       smearing=0.0, refine=False, show=False)
+            sk_shc[(s, a, b)] = np.interp(ef, o["efermi"], o["sigma"])
+    res["seconds"]["skfitter_shc"] = time.time() - t0
+    spin = np.stack(info["kernel"].spin_operators(), axis=-1) if shc else None
+    nkfft = None
+    if args.nkfft:
+        nkfft = [int(x) for x in args.nkfft] * (3 if len(args.nkfft) == 1 else 1)
+        if any(n % m for n, m in zip(nk, nkfft)):
+            raise ConfigError(f"--nkfft {nkfft} must divide --nk {nk}")
+    wb = W.run_wannierberri(info["files"]["npz"], work, nk, ef, ahc=True, spin=spin, nkfft=nkfft, log=log)
+    res["seconds"].update({"wannierberri_run": wb["seconds"]["run"], "wannierberri_wall": wb["wall"]})
+    if wb["mesh"] != nk:
+        _say(f"Note: WannierBerri used the mesh {wb['mesh']} (asked {nk})")
+    A = np.asarray(wb["ahc"]["sigma"], float)
+    i0 = int(np.argmin(np.abs(ef)))
+    rows = []
+    for j, c in enumerate("xyz"):
+        lab = {"x": "sigma_yz", "y": "sigma_zx", "z": "sigma_xy"}[c]
+        d = float(np.max(np.abs(A[:, j] - sk_ahc[c])))
+        res["ahc"][lab] = {"skfitter": sk_ahc[c].tolist(), "wannierberri": A[:, j].tolist(), "max_abs_diff": d}
+        rows.append((f"AHC {lab}", sk_ahc[c][i0], A[i0, j], d, "S/cm"))
+    if shc:
+        Sh = np.asarray(wb["shc"]["sigma"], float)                    # (n_E, alpha, beta, spin)
+        for (s, a, b), v in sk_shc.items():
+            w = Sh[:, "xyz".index(a), "xyz".index(b), "xyz".index(s)]
+            d = float(np.max(np.abs(w - v)))
+            res["shc"][f"{s}:{a}{b}"] = {"skfitter": v.tolist(), "wannierberri": w.tolist(), "max_abs_diff": d}
+            rows.append((f"SHC sigma^{s}_{a}{b}", v[i0], w[i0], d, "(hbar/e) S/cm"))
+    _say(f"{'quantity':18s} {'SKFitter':>12s} {'WannierBerri':>13s} {'max |diff| (all E)':>19s}")
+    for lab, a, b, d, unit in rows:
+        _say(f"{lab:18s} {a:12.2f} {b:13.2f} {d:19.3g}  {unit}, at E_F")
+    sec = res["seconds"]
+    _say(f"Time: SKFitter AHC {sec['skfitter_ahc']:.1f} s (3 components)"
+         + (f", SHC {sec['skfitter_shc']:.1f} s ({len(shc)} components)" if shc else "")
+         + f"; WannierBerri {sec['wannierberri_run']:.1f} s (AHC tensor" + (" + SHC tensor" if shc else "")
+         + f"; {sec['wannierberri_wall']:.1f} s with start-up), {getattr(f, 'k_workers', 1) or 1} SKFitter worker(s), "
+           "WannierBerri serial")
+    path = os.path.join(out_dir, f"{name}_wbcheck.json")
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(res, fh, indent=1)
+    png = os.path.join(out_dir, f"{name}_wbcheck.png")
+    _wbcheck_plot(png, ef, res, name)
+    _say(f"Wrote {os.path.basename(path)}, {os.path.basename(png)} (WannierBerri files in {os.path.basename(work)}/)")
+    return 0
+
+
+def _wbcheck_plot(png, ef, res, name):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    items = [(f"AHC {k}", v, "S/cm") for k, v in res["ahc"].items()] + \
+            [(f"SHC $\\sigma^{k[0]}_{{{k[2:]}}}$", v, "(ħ/e) S/cm") for k, v in res["shc"].items()]
+    n = len(items)
+    cols = min(3, n)
+    rows = (n + cols - 1) // cols
+    fig, axs = plt.subplots(rows, cols, figsize=(4.2 * cols, 3.2 * rows), squeeze=False)
+    for ax, (lab, v, unit) in zip(axs.ravel(), items):
+        ax.plot(ef, v["skfitter"], "-", color="tab:blue", lw=2, label="SKFitter")
+        ax.plot(ef, v["wannierberri"], "--o", color="tab:red", ms=3, lw=1, label="WannierBerri")
+        ax.axvline(0, color="0.6", lw=0.6, ls=":")
+        ax.set_title(lab, fontsize=10)
+        ax.set_xlabel(r"$E_F$ (eV)")
+        ax.set_ylabel(unit)
+        ax.legend(fontsize=7)
+    for ax in axs.ravel()[n:]:
+        ax.axis("off")
+    fig.suptitle(f"{name}: SKFitter vs WannierBerri, {res['nk'][0]}x{res['nk'][1]}x{res['nk'][2]}, T = 0", fontsize=10)
+    fig.tight_layout()
+    fig.savefig(png, dpi=200)
+    plt.close(fig)
+
+
 def J_captured(log):
     from skfitter import workflow as J
     return J.captured(log)
@@ -904,7 +1032,7 @@ def cmd_params(_conf, _args, _log):
 
 COMMANDS = {"info": cmd_info, "character": cmd_character, "check": cmd_check, "fit": cmd_fit, "bands": cmd_bands,
             "berry": cmd_berry,
-            "run": cmd_run, "params": cmd_params, "export": cmd_export}
+            "run": cmd_run, "params": cmd_params, "export": cmd_export, "wbcheck": cmd_wbcheck}
 
 
 def build_parser():
@@ -954,6 +1082,18 @@ def build_parser():
     p.add_argument("--max-mb", type=float, default=500.0, help="largest text file to write (MB, default 500)")
     p.add_argument("--format", nargs="+", default=["npz", "hr", "tb"], choices=["npz", "hr", "tb"],
                    help="files to write (default all)")
+    p = add("wbcheck", "AHC (and SHC) of the saved fit from SKFitter and from WannierBerri (optional, installed "
+                       "separately), on the same k-mesh, with timings")
+    p.add_argument("--nk", nargs="+", type=int, default=[20], help="k-mesh: n or n1 n2 n3 (default 20)")
+    p.add_argument("--emin", type=float, default=-0.3, help="lowest Fermi energy (eV, default -0.3)")
+    p.add_argument("--emax", type=float, default=0.3, help="highest Fermi energy (eV, default 0.3)")
+    p.add_argument("--ne", type=int, default=13, help="number of Fermi energies (default 13; E_F = 0 is added)")
+    p.add_argument("--shc", nargs="+", help="SHC components spin:alpha beta, e.g. z:xy x:yz")
+    p.add_argument("--tol", type=float, default=1.0, help="non-orthogonal models: band tolerance of the Löwdin "
+                                                          "H(R) given to WannierBerri (meV, default 1)")
+    p.add_argument("--workers", type=int, help="SKFitter threads over k-point blocks (default 1)")
+    p.add_argument("--nkfft", nargs="+", type=int, help="WannierBerri's FFT sub-grid (n or n1 n2 n3, dividing --nk; "
+                                                       "default: its own choice). Memory grows as nkfft³ × orbitals²")
     add("params", "list the bundled parameter sets", config=False)
     return ap
 

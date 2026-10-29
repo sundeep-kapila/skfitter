@@ -8,6 +8,11 @@
   Blocks in which L vanishes (inside e_g, inside pz) get no parameter. A family listed by name keeps one λ, so
   configurations and saved fits load unchanged; equal block λ reproduce the one-λ model, and `start_from` a one-λ
   fit starts every block at the family's value.
+- `skfitter wbcheck`: the AHC (all components) and chosen SHC components of a saved fit from SKFitter and from
+  WannierBerri on the same k-mesh and Fermi energies (T = 0, no refinement), with wall times
+  (`_wbcheck.json`, `_wbcheck.png`). WannierBerri (GPL-2.0, optional extra `skfitter[wannierberri]`, not
+  bundled) is run by a separate program, `skfitter/external/wb_bridge.py` (GPL-2.0-or-later), in its own process;
+  SKFitter does not import it. Mn3Ir orthogonal model, 20³: AHC and SHC agree to 5e-5 S/cm.
 - `skfitter export`: the saved fit as a Wannier90 model (`_hr.npz`, `_hr.dat`, `_tb.dat`, `_centres.xyz`) and a
   band check of the written model (read back from the file) against SKFitter's bands on the path, the extra
   k-points and random k-points, and against DFT (`_wannier_check.json`, `_wannier_bands.png`). Orthogonal models

@@ -376,13 +376,23 @@ def _plot(fitter, Ew, Es, png, title):
     except Exception:  # noqa: BLE001
         x, ticks, labels = np.arange(len(Ew)), [], []
     x = np.asarray(x, float)
+    kc = np.asarray(fitter.kpoints, float)
+    jumps = [i for i in range(1, len(x)) if abs(x[i] - x[i - 1]) < 1e-12 and np.linalg.norm(kc[i] - kc[i - 1]) > 1e-6]
+
+    def split(y):                       # NaN between the two sides of a jump (X|M), so no line joins them
+        y = np.asarray(y, float)
+        xs, ys = list(x), list(y)
+        for i in reversed(jumps):
+            xs.insert(i, x[i])
+            ys.insert(i, np.nan)
+        return np.array(xs), np.array(ys)
     fig, (a1, a2) = plt.subplots(2, 1, figsize=(7.5, 7), sharex=True, gridspec_kw={"height_ratios": [3, 1]})
     dft = np.asarray(fitter.target_dft_bands, float)
     for b in range(dft.shape[1]):
         a1.plot(x, dft[:, b], ".", color="0.6", ms=3, label="DFT" if b == 0 else None)
     for b in range(Es.shape[1]):
-        a1.plot(x, Es[:, b], "-", color="tab:blue", lw=1.4, label="SKFitter" if b == 0 else None)
-        a1.plot(x, Ew[:, b], "--", color="tab:red", lw=1.0, label="written model" if b == 0 else None)
+        a1.plot(*split(Es[:, b]), "-", color="tab:blue", lw=1.4, label="SKFitter" if b == 0 else None)
+        a1.plot(*split(Ew[:, b]), "--", color="tab:red", lw=1.0, label="written model" if b == 0 else None)
     lo, hi = np.nanmin(dft) - 0.5, np.nanmax(dft) + 0.5
     a1.set_ylim(lo, hi)
     a1.axhline(0, color="k", lw=0.6, ls=":")
@@ -391,7 +401,7 @@ def _plot(fitter, Ew, Es, png, title):
     a1.set_title(title, fontsize=10)
     win = (Es >= lo) & (Es <= hi)
     diff = np.where(win, np.abs(Ew - Es), 0.0).max(axis=1)
-    a2.semilogy(x, np.maximum(diff, 1e-14), color="k", lw=1)
+    a2.semilogy(*split(np.maximum(diff, 1e-14)), color="k", lw=1)
     a2.set_ylabel(r"max $|\Delta E|$ (eV)")
     for a in (a1, a2):
         for t in ticks:
@@ -412,3 +422,70 @@ def write_report(path, info, rep):
     with open(path, "w", encoding="utf-8") as f:
         json.dump(out, f, indent=1)
     return path
+
+
+# ------------------------------------------------------------------------------------------------ WannierBerri
+BRIDGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "external", "wb_bridge.py")
+
+
+def wannierberri_status(python=None):
+    """{ok, version, message}: can the bridge's interpreter import WannierBerri (release 26 or later)? Checked in a
+    separate process; SKFitter itself never imports WannierBerri."""
+    import subprocess
+    import sys
+    exe = python or sys.executable
+    try:
+        r = subprocess.run([exe, "-c", "import warnings; warnings.simplefilter('ignore'); import wannierberri as wb; "
+                                       "print(getattr(wb, '__version__', '?'))"],
+                           capture_output=True, text=True, timeout=300)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "version": None, "message": f"could not start {exe}: {exc}"}
+    if r.returncode != 0:
+        return {"ok": False, "version": None,
+                "message": "WannierBerri is not installed for this Python: pip install wannierberri (release 26 or "
+                           "later; GPL-2.0, a separate program that SKFitter runs but does not include)"}
+    v = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else "?"
+    try:
+        major = int(v.split(".")[0])
+    except ValueError:
+        major = 0
+    if major < 26:
+        return {"ok": False, "version": v, "message": f"WannierBerri {v} is too old for the bridge (needs 26 or later)"}
+    return {"ok": True, "version": v, "message": ""}
+
+
+def run_wannierberri(npz, workdir, nk, efermi, ahc=True, spin=None, nkfft=None, python=None, log=print):
+    """
+    Run the WannierBerri bridge (external/wb_bridge.py, a separate GPL-2.0-or-later program) in its own process on
+    the model ``npz`` (_hr.npz). ``spin``: (D, D, 3) Pauli matrices of the model's basis (then the SHC tensor is
+    computed too). Returns the bridge's JSON: ahc.sigma (n_E, 3) S/cm [yz, zx, xy], shc.sigma (n_E, alpha, beta,
+    spin) (hbar/e) S/cm, mesh, seconds, version; plus 'wall' (s, including the start of the process).
+    """
+    import subprocess
+    import sys
+    import time
+    os.makedirs(workdir, exist_ok=True)
+    job = {"model": os.path.abspath(npz), "spin": None, "nk": [int(x) for x in nk],
+           "nkfft": [int(x) for x in nkfft] if nkfft else None, "efermi": [float(x) for x in efermi],
+           "ahc": bool(ahc), "shc": spin is not None, "out": os.path.join(workdir, "wb_result.json"),
+           "workdir": os.path.abspath(workdir)}
+    if spin is not None:
+        job["spin"] = os.path.join(workdir, "wb_spin.npy")
+        np.save(job["spin"], np.asarray(spin, complex))
+    jf = os.path.join(workdir, "wb_job.json")
+    with open(jf, "w", encoding="utf-8") as f:
+        json.dump(job, f, indent=1)
+    t0 = time.time()
+    r = subprocess.run([python or sys.executable, BRIDGE, jf], capture_output=True, text=True, cwd=workdir)
+    with open(os.path.join(workdir, "wb_log.txt"), "w", encoding="utf-8") as f:
+        f.write(r.stdout + "\n" + r.stderr)
+    if r.returncode != 0:
+        tail = "\n".join((r.stderr or r.stdout).strip().splitlines()[-8:])
+        if r.returncode in (-9, 137):
+            tail = ("killed by the system, most likely out of memory: use a smaller FFT sub-grid (--nkfft) or a "
+                    "coarser Löwdin mesh (--tol)\n" + tail)
+        raise RuntimeError(f"WannierBerri failed (exit {r.returncode}); log in {workdir}/wb_log.txt:\n{tail}")
+    with open(job["out"], encoding="utf-8") as f:
+        out = json.load(f)
+    out["wall"] = time.time() - t0
+    return out

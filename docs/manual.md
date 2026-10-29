@@ -14,6 +14,8 @@ skfitter berry      CONFIG [--only TYPE ...] [--index N ...] [--workers N]  the 
 skfitter run        CONFIG                            fit, then every [[property]]
 skfitter export     CONFIG [--mesh auto|N|N N N] [--tol MEV] [--absolute] [--max-mb MB] [--format npz hr tb]
                                                       the saved fit as a Wannier90 model, with a band check
+skfitter wbcheck    CONFIG [--nk N] [--emin E --emax E --ne N] [--shc z:xy ...] [--workers N]
+                                                      AHC (and SHC) from SKFitter and from WannierBerri, with timings
 skfitter params                                       the bundled parameter sets
 ```
 
@@ -39,6 +41,18 @@ auto` (default) raises the mesh (12, 16, 20, ...) until the bands within 1 eV of
 The range grows as S(k) approaches singular: Mn3Ir (smallest eigenvalue of S 0.15) needs 16×16×16 for 0.3 meV,
 with ~4300 R blocks, so its text files would be ~1 GB and are skipped above `--max-mb` (500); the `.npz` holds the
 same model.
+
+`wbcheck` is an independent check of SKFitter's Berry-phase code. It writes the model as in `export` (`.npz` only)
+and computes the anomalous Hall conductivity (all three components) and the requested spin Hall components with
+SKFitter and with [WannierBerri](https://wannier-berri.org), on the same Γ-centred k-mesh and Fermi energies, at
+T = 0 and without adaptive refinement, so that both evaluate the same Fermi-sea sum: an orthogonal model must agree
+to round-off (Mn3Ir, 20³: 5e-5 S/cm), a non-orthogonal one to the accuracy of its sampled Löwdin H(R) (`--tol`). The
+spin current is the symmetrised {σ, v}/2 of the tight-binding basis in both (WannierBerri's `simple` spin current).
+Output: a table at E_F, the wall times, `<name>_wbcheck.json` (all Fermi energies) and `<name>_wbcheck.png`.
+WannierBerri (GPL-2.0, release 26 or later) is not part of SKFitter: install it yourself (`pip install wannierberri`,
+or `pip install skfitter[wannierberri]`). SKFitter never imports it; it runs the separate program
+`skfitter/external/wb_bridge.py` (GPL-2.0-or-later) in its own process and reads the JSON it writes. Both codes run
+on one core unless `--workers` is given for SKFitter.
 
 `--k` takes a label of the DFT path (`Γ` or `G`, `K`, `M`, ...) or three fractional coordinates (`"0.5 0 0"`); the
 orbital projections exist on the DFT path only, so the nearest path point is used. `--bands fit` (default) shows the
