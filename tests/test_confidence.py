@@ -1,0 +1,91 @@
+"""skfitter.confidence (the checks behind ``skfitter confidence``): metrics on synthetic data with known answers,
+and a report on bcc Fe (iron-soc-qe, with projections) using path k-points as 'unseen' extra points."""
+import os
+import unittest
+
+import _paths
+import numpy as np
+
+HAS = _paths.HAS_SCIENCE
+
+if HAS:
+    from test_skfitter_exchange_symmetry import FE_DIR, _qe_dir, fitter, params
+else:  # pragma: no cover
+    FE_DIR = ""
+
+
+@unittest.skipUnless(HAS, "needs numpy, scipy")
+class Helpers(unittest.TestCase):
+    def test_grades(self):
+        from skfitter import confidence as C
+        self.assertEqual(C._grade(0.05, "M3_median_tvd"), "green")
+        self.assertEqual(C._grade(0.15, "M3_median_tvd"), "amber")
+        self.assertEqual(C._grade(0.5, "M3_median_tvd"), "red")
+        self.assertEqual(C._grade(float("nan"), "M3_median_tvd"), "n/a")
+        self.assertEqual(C._worst("green", "n/a", "amber"), "amber")
+        self.assertEqual(C._worst("n/a"), "n/a")
+
+    def test_gap_stats(self):
+        from skfitter import confidence as C
+        E = np.array([[-0.2, -0.17, 0.0, 0.1], [-0.3, -0.25, 0.05, 0.3]])
+        st = C._gap_stats(E, E, 0.5)
+        self.assertEqual(st["rms_meV"], 0.0)
+        self.assertEqual(st["median_relative"], 0.0)
+        self.assertAlmostEqual(st["small_gap_ratio_median"], 1.0)
+        T = E.copy()
+        T[:, 1] -= 0.01                                    # small gaps 10 meV narrower
+        st = C._gap_stats(T, E, 0.5)
+        self.assertGreater(st["rms_meV"], 5.0)
+        self.assertLess(st["small_gap_ratio_median"], 1.0)
+        self.assertAlmostEqual(C._gap_stats(E + 0.2, E, 0.5)["rms_meV"], 0.0)   # a common shift: no gap error
+
+    def test_character(self):
+        from skfitter import confidence as C
+        chans = [("A", "s"), ("A", "p"), ("B", "d")]
+        Cd = np.array([[[0.5, 0.3, 0.2]]])
+        E = np.array([[0.1]])
+        st = C._character_stats(Cd.copy(), Cd, E, chans, 0.5, np.array([[1.0]]))
+        self.assertEqual(st["median_tvd"], 0.0)
+        Ct = np.array([[[0.3, 0.3, 0.4]]])
+        st = C._character_stats(Ct, Cd, E, chans, 0.5, np.array([[1.0]]))
+        self.assertAlmostEqual(st["median_tvd"], 0.2)
+        # a channel the DFT cannot project (A p) is left out and both sides renormalised
+        Cd2 = np.array([[[0.5, 0.0, 0.5]]])
+        Ct2 = np.array([[[0.4, 0.2, 0.4]]])
+        st = C._character_stats(Ct2, Cd2, E, chans, 0.5, np.array([[1.0]]), np.array([True, False, True]))
+        self.assertAlmostEqual(st["median_tvd"], 0.0)
+        self.assertAlmostEqual(st["model_weight_unprojectable"], 0.2)
+        st = C._character_stats(Ct, Cd, E, chans, 0.5, np.array([[0.2]]))           # mostly unprojected: left out
+        self.assertEqual(st["n_states"], 0)
+
+
+@unittest.skipUnless(HAS and FE_DIR, "needs scipy, pymatgen and the iron-soc-qe example")
+class Report(unittest.TestCase):
+    def test_fe_report(self):
+        from skfitter import confidence as C
+        from skfitter import workflow as J
+        d = _qe_dir()
+        dft = J.load_dft_espresso(os.path.join(d, "qe_bands.xml"), os.path.join(d, "qe_bands.in"),
+                                  os.path.join(d, "qe_scf.out"), os.path.join(d, "qe_projwfc_up"), log=lambda *a: None)
+        f = fitter(["s", "p", "d"], ["d"])
+        f.opt_params = params(f, lambda_Fe_d=0.06, lambda_Fe_p=0.1, delta_spin_Fe_d=2.0)
+        chans, rows = C.basis_channels(f)
+        self.assertEqual(len(rows), f.total_dim)
+        self.assertEqual(chans, [("Fe", "s"), ("Fe", "p"), ("Fe", "d")])
+        E, Cm = C.model_states(f, np.asarray(f.kpoints)[:4], chans, rows)
+        self.assertTrue(np.allclose(Cm.sum(axis=2), 1.0))                  # weights of each state sum to 1
+        rep = C.report(f, dft, dft, extra_fitted=False, window=1.0)      # the path again as 'unseen' points
+        m = rep["metrics"]
+        self.assertAlmostEqual(m["M1"]["ratio"], 1.0, places=6)          # same points: same error
+        self.assertAlmostEqual(m["M1"]["unseen_rmse_near_meV"], m["M1"]["path_rmse_near_meV"], places=6)
+        self.assertIn(m["M3"]["grade"], ("green", "amber", "red"))
+        self.assertIn("path", m["M3"])
+        self.assertTrue(m["M7"]["orthogonal"])
+        self.assertIn(rep["overall"], ("green", "amber", "red"))
+        self.assertTrue(any(l.startswith("Overall") for l in C.summary_lines(rep)))
+        rep2 = C.report(f, dft, dft, extra_fitted=True, test_index=[], window=1.0)
+        self.assertEqual(rep2["metrics"]["M1"]["grade"], "n/a")
+
+
+if __name__ == "__main__":
+    unittest.main()

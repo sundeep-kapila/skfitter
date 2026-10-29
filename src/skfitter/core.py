@@ -3397,7 +3397,8 @@ class SKFitter:
             n_test = min(n_test, len(pool))
             test[np.random.default_rng(int(seed)).choice(pool, n_test, replace=False)] = True
         self.extra = {"label": str(label), "weight": float(weight), "holdout": float(holdout), "seed": int(seed),
-                      "k_fit": k[~test], "dft_fit": D[~test], "k_test": k[test], "dft_test": D[test]}
+                      "k_fit": k[~test], "dft_fit": D[~test], "k_test": k[test], "dft_test": D[test],
+                      "test_index": np.nonzero(test)[0].tolist()}
         self._extra_phase = {}
         self._extra_w = None
         self._extra_gap_w = None

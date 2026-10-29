@@ -1912,7 +1912,8 @@ def save_fit_outputs(fitter, cfg, opts, initial, bounds, project_dir, seed, canc
                    initial={k: float(v) for k, v in (initial or {}).items()},
                    bounds={k: [float(b[0]), float(b[1])] for k, b in (bounds or {}).items()},
                    saved=datetime.datetime.now().isoformat(timespec="seconds"), rmse_meV=float(rmse) * 1000.0,
-                   error_report_meV=rep, stopped_early=bool(cancelled))
+                   error_report_meV=rep, stopped_early=bool(cancelled),
+                   extra_holdout_index=(getattr(fitter, "extra", None) or {}).get("test_index"))
     log(f"[skfitter] Saved {os.path.basename(jpath)}, {os.path.basename(tpath)}, {os.path.basename(ppath)}, "
         f"{os.path.basename(sidecar_path(project_dir, seed))}")
     return {"json": jpath, "txt": tpath, "png": ppath, "settings": sidecar_path(project_dir, seed),

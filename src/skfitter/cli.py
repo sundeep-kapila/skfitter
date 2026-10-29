@@ -87,9 +87,10 @@ def load_config(path: str) -> dict:
     if extra is not None:
         if code != "espresso":
             raise ConfigError("[dft.extra] needs Quantum ESPRESSO data (code = 'espresso')")
-        unknown = [k for k in extra if k not in ("xml", "bands_in", "weight", "holdout", "seed")]
+        unknown = [k for k in extra if k not in ("xml", "bands_in", "projwfc", "weight", "holdout", "seed")]
         if unknown:
-            raise ConfigError(f"[dft.extra] unknown key(s): {', '.join(unknown)} (expected xml, weight, holdout, seed)")
+            raise ConfigError(f"[dft.extra] unknown key(s): {', '.join(unknown)} (expected xml, projwfc, weight, "
+                              "holdout, seed)")
         if "xml" not in extra:
             raise ConfigError("[dft.extra] xml is required (the pw.x XML of the run at the extra k-points)")
         xp = os.path.join(here, str(extra["xml"]))
@@ -97,6 +98,12 @@ def load_config(path: str) -> dict:
             raise ConfigError(f"[dft.extra] xml: file not found: {xp}")
         extra_data = {"xml": xp, "weight": float(extra.get("weight", 1.0)), "holdout": float(extra.get("holdout", 0.0)),
                       "seed": int(extra.get("seed", 0))}
+        for key in ("projwfc", "bands_in"):           # read by skfitter confidence (orbital character off the path)
+            if extra.get(key):
+                pp = os.path.join(here, str(extra[key]))
+                if not os.path.isfile(pp):
+                    raise ConfigError(f"[dft.extra] {key}: file not found: {pp}")
+                extra_data[key] = pp
     if code not in DFT_KEYS:
         raise ConfigError(f"[dft] code must be 'espresso' or 'vasp', not {code!r}")
     sources = {}
@@ -1019,6 +1026,57 @@ def _wbcheck_plot(png, ef, res, name):
     plt.close(fig)
 
 
+def _load_extra_dft(conf, out_dir, log):
+    """The data dict of the [dft.extra] run (energies, k-points, projections if given), relative to the path's E_F."""
+    import gzip
+    import shutil
+
+    from skfitter import workflow as J
+    ed = conf["cfg"].get("extra_data")
+    if not ed:
+        return None
+    pw = ed.get("projwfc")
+    if pw and pw.endswith(".gz"):                     # the reader takes the plain text file
+        plain = os.path.join(out_dir, f"{conf['name']}_extra_projwfc_up")
+        if not os.path.isfile(plain) or os.path.getmtime(plain) < os.path.getmtime(pw):
+            with gzip.open(pw, "rb") as a, open(plain, "wb") as b:
+                shutil.copyfileobj(a, b)
+        pw = plain
+    scf = conf["sources"].get("qe_scf")
+    with J.captured(log):
+        return J.load_dft_espresso(ed["xml"], ed.get("bands_in"), scf, pw, log=log)
+
+
+def cmd_confidence(conf, args, log):
+    """Checks of the saved fit that matter for Berry-phase responses (skfitter.confidence: M1-M4, M7):
+    <name>_confidence.json and the summary on the terminal."""
+    from skfitter import confidence as C
+    from skfitter import workflow as J
+    dft = _project(conf, log)
+    r = _load_fit(conf, log)
+    f = r["fitter"]
+    side = J.read_sidecar(conf["output"], conf["name"])
+    fitted_extra = bool((side.get("config") or {}).get("extra_data"))
+    test_index = side.get("extra_holdout_index")
+    notes = []
+    if fitted_extra and test_index is None and getattr(f, "extra", None):
+        test_index = f.extra.get("test_index")
+        notes.append("The fit's held-out k-points were not recorded (fit made before this version): the held-out set "
+                     "is chosen again by the current rule and may differ from the fit's.")
+    dx = _load_extra_dft(conf, conf["output"], log)
+    mesh = [int(x) for x in args.tail_mesh] * (3 if len(args.tail_mesh) == 1 else 1) if args.tail_mesh else None
+    rep = C.report(f, dft, dx, extra_fitted=fitted_extra, test_index=test_index, window=args.window, tail_mesh=mesh)
+    rep["notes"] = notes + rep["notes"]
+    rep["name"] = conf["name"]
+    for line in C.summary_lines(rep):
+        _say(line)
+    path = os.path.join(conf["output"], f"{conf['name']}_confidence.json")
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(rep, fh, indent=1, default=float)
+    _say(f"Wrote {os.path.basename(path)}")
+    return 0
+
+
 def J_captured(log):
     from skfitter import workflow as J
     return J.captured(log)
@@ -1033,7 +1091,8 @@ def cmd_params(_conf, _args, _log):
 
 COMMANDS = {"info": cmd_info, "character": cmd_character, "check": cmd_check, "fit": cmd_fit, "bands": cmd_bands,
             "berry": cmd_berry,
-            "run": cmd_run, "params": cmd_params, "export": cmd_export, "wbcheck": cmd_wbcheck}
+            "run": cmd_run, "params": cmd_params, "export": cmd_export, "wbcheck": cmd_wbcheck,
+            "confidence": cmd_confidence}
 
 
 def build_parser():
@@ -1095,6 +1154,9 @@ def build_parser():
     p.add_argument("--workers", type=int, help="SKFitter threads over k-point blocks (default 1)")
     p.add_argument("--nkfft", nargs="+", type=int, help="WannierBerri's FFT sub-grid (n or n1 n2 n3, dividing --nk; "
                                                        "default: its own choice). Memory grows as nkfft³ × orbitals²")
+    p = add("confidence", "checks of the saved fit that decide how far its AHC/SHC can be trusted (M1-M4, M7)")
+    p.add_argument("--window", type=float, default=0.5, help="energy window around E_F for the checks (eV, default 0.5)")
+    p.add_argument("--tail-mesh", nargs="+", type=int, help="non-orthogonal models: k-mesh for the Löwdin range (default 12)")
     add("params", "list the bundled parameter sets", config=False)
     return ap
 

@@ -14,6 +14,7 @@ skfitter berry      CONFIG [--only TYPE ...] [--index N ...] [--workers N]  the 
 skfitter run        CONFIG                            fit, then every [[property]]
 skfitter export     CONFIG [--mesh auto|N|N N N] [--tol MEV] [--absolute] [--max-mb MB] [--format npz hr tb]
                                                       the saved fit as a Wannier90 model, with a band check
+skfitter confidence CONFIG [--window EV]            checks that decide how far the fit's AHC/SHC can be trusted
 skfitter wbcheck    CONFIG [--nk N] [--emin E --emax E --ne N] [--shc z:xy ...] [--workers N]
                                                       AHC (and SHC) from SKFitter and from WannierBerri, with timings
 skfitter params                                       the bundled parameter sets
@@ -41,6 +42,23 @@ auto` (default) raises the mesh (12, 16, 20, ...) until the bands within 1 eV of
 The range grows as S(k) approaches singular: Mn3Ir (smallest eigenvalue of S 0.15) needs 16×16×16 for 0.3 meV,
 with ~4300 R blocks, so its text files would be ~1 GB and are skipped above `--max-mb` (500); the `.npz` holds the
 same model.
+
+`confidence` checks the saved fit where Berry-phase responses are decided, which a band RMSE on the k-path does
+not show (Mn3Ir: fits of similar path error gave anomalous Hall conductivities from −40 to −580 S/cm). Within
+`--window` (default 0.5 eV) of E_F:
+
+| Metric | What it compares | Grade (provisional) |
+| --- | --- | --- |
+| M1 | band RMSE at off-path DFT k-points the fit did not use (`[dft.extra]`: all of them for a fit made without them, else the held-out ones) and its ratio to the path RMSE | green ≤ 1.25× and ≤ 50 meV; amber ≤ 1.6× and ≤ 100 meV |
+| M2 | gaps between neighbouring bands (5–500 meV): RMS, median relative error, and model/DFT ratio of the 5–50 meV gaps (graded when there are ≥ 10) on the path and the unseen points | median ≤ 15% and ratio within 1.5×; amber ≤ 30%, 2× |
+| M3 | orbital character of each state: weights on the model's (element, l) families from the model's Löwdin eigenvector and from the DFT projections (`[dft] projwfc`, `[dft.extra] projwfc`), total-variation distance (0 same, 1 nothing in common); families without a projection state in the pseudopotential are left out, and states with < 50% weight on the model's families go to M4 | median ≤ 0.10; amber ≤ 0.20 |
+| M4 | DFT weight on projected families the model lacks (graded); weight on no projected orbital (reported) | ≤ 3%; amber ≤ 8% |
+| M7 | non-orthogonal models: smallest eigenvalue of S(k) (path, random k) and the largest coupling of the Löwdin H beyond the SK neighbour range (12³ mesh) | S ≥ 0.3 and ≤ 10 meV; amber S ≥ 0.1, ≤ 50 meV |
+
+The overall verdict is the worst of M1–M3; M4 and M7 are flagged. The thresholds are a first guess (Mn3Ir, a case
+the model does not reproduce) and will be calibrated on Fe and Pt. Output: the summary and `<name>_confidence.json`
+(all numbers, the channels that are off on average, the states with the most different character). A fit made with
+`[dft.extra]` records its held-out k-points in `<name>_settings.json`; M1 uses exactly those.
 
 `wbcheck` is an independent check of SKFitter's Berry-phase code. It writes the model as in `export` (`.npz` only)
 and computes the anomalous Hall conductivity (all three components) and the requested spin Hall components with
@@ -128,6 +146,7 @@ not on the path, written as a `crystal_b` list with 1 point per node) can be fit
 | `weight` | 1 | weight of these k-points relative to the path (the `fermi_weight` and `gap_weight` terms apply to them too) |
 | `holdout` | 0 | fraction of the points (random) left out of the fit and only reported, as a test of the model away from the fitted data |
 | `seed` | 0 | the random choice of the held-out points |
+| `projwfc` | none | the `projwfc.x` file of that run: orbital character off the path for `skfitter confidence` (M3, M4) |
 
 The k-points are not part of the k-path: they get no symmetry-point weight and are not in the band plots, and the
 reported RMSE is still the path's. The fit report adds `extra_kpoints` (RMSE, RMSE within 1 eV of E_F and gap errors

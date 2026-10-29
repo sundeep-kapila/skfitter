@@ -8,6 +8,10 @@
   Blocks in which L vanishes (inside e_g, inside pz) get no parameter. A family listed by name keeps one λ, so
   configurations and saved fits load unchanged; equal block λ reproduce the one-λ model, and `start_from` a one-λ
   fit starts every block at the family's value.
+- `skfitter confidence`: checks of a saved fit that decide how far its AHC/SHC can be trusted (skfitter.confidence):
+  M1 bands at unseen off-path k-points, M2 gaps near E_F, M3 orbital character against the DFT projections, M4
+  basis completeness, M7 conditioning and Löwdin range of a non-orthogonal model; provisional green/amber/red grades
+  and `<name>_confidence.json`. `[dft.extra]` takes `projwfc`; a fit with `[dft.extra]` records its held-out k-points.
 - `skfitter wbcheck`: the AHC (all components) and chosen SHC components of a saved fit from SKFitter and from
   WannierBerri on the same k-mesh and Fermi energies (T = 0, no refinement), with wall times
   (`_wbcheck.json`, `_wbcheck.png`). WannierBerri (GPL-2.0, optional extra `skfitter[wannierberri]`, not
