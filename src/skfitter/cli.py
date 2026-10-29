@@ -840,7 +840,8 @@ def cmd_berry(conf, args, log):
     from skfitter import workflow as J
     if getattr(args, "workers", None):            # threads over k-point blocks of the Brillouin-zone sums
         J.get_skfitter().SKFitter.k_workers = int(args.workers)
-        _say(f"[skfitter] {int(args.workers)} threads for the k-point sums (set OMP_NUM_THREADS=1 for best use)")
+        blas = os.environ.get("OPENBLAS_NUM_THREADS") or os.environ.get("OMP_NUM_THREADS") or "default"
+        _say(f"[skfitter] {int(args.workers)} threads for the k-point sums ({blas} BLAS thread(s) each)")
     r = _load_fit(conf, log)
     return _run_properties(conf, r["fitter"], args.only, log, getattr(args, "index", None))
 
@@ -1114,6 +1115,11 @@ def main(argv=None) -> int:
     ap = build_parser()
     args = ap.parse_args(argv)
     log = _Log(args.verbose)
+    if (getattr(args, "workers", None) or 1) > 1 and "numpy" not in sys.modules:
+        # several of our threads each calling a multithreaded BLAS (OpenBLAS, MKL) oversubscribe the cores and can
+        # crash OpenBLAS (access violation): one BLAS thread per worker, unless the user chose otherwise
+        for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+            os.environ.setdefault(var, "1")
     os.environ.setdefault("MPLBACKEND", "Agg")
     try:
         conf = load_config(args.config) if hasattr(args, "config") else None
