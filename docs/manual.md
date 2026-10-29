@@ -55,8 +55,11 @@ not show (Mn3Ir: fits of similar path error gave anomalous Hall conductivities f
 | M4 | DFT weight on projected families the model lacks (graded); weight on no projected orbital (reported) | ≤ 3%; amber ≤ 8% |
 | M7 | non-orthogonal models: smallest eigenvalue of S(k) (path, random k) and the largest coupling of the Löwdin H beyond the SK neighbour range (12³ mesh) | S ≥ 0.3 and ≤ 10 meV; amber S ≥ 0.1, ≤ 50 meV |
 
-The overall verdict is the worst of M1–M3; M4 and M7 are flagged. The thresholds are a first guess (Mn3Ir, a case
-the model does not reproduce) and will be calibrated on Fe and Pt. Output: the summary and `<name>_confidence.json`
+The overall verdict is the worst of M1–M3; M4 and M7 are flagged. Calibration (path data): the Fe and Pt models of
+the SKFitter paper, whose AHC and SHC are within 16% and 5% of first-principles values, are green on M2–M4 (gap median
+error 9% and 5%; Fe small-gap ratio 0.85 over 39 gaps; character median 0.00 and 0.01); the Mn3Ir models, whose AHC
+is about 2× off, are red on M2 (median 23–35%, small gaps 2.7–3.4× too large). M3 separates less sharply for
+one-element crystals (few channels); M1 is not yet calibrated. Output: the summary and `<name>_confidence.json`
 (all numbers, the channels that are off on average, the states with the most different character). A fit made with
 `[dft.extra]` records its held-out k-points in `<name>_settings.json`; M1 uses exactly those.
 

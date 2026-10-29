@@ -23,9 +23,12 @@ zone, so the checks look there:
       the range of the Löwdin-orthogonalised H (largest coupling beyond the SK neighbour range), which is what a
       Berry-phase calculation actually uses.
 
-Each metric gets a provisional verdict (green / amber / red) from the thresholds in THRESHOLDS; the overall
-verdict is the worst of M1, M2 and M3 (M4 and M7 are flagged when not green). The thresholds are a first guess from
-Mn3Ir (a case where the AHC is not reproduced) and are to be calibrated on cases where it is (Fe, Pt).
+Each metric gets a verdict (green / amber / red) from the thresholds in THRESHOLDS; the overall verdict is the
+worst of M1, M2 and M3 (M4 and M7 are flagged when not green). Calibration (path data, window 0.5 eV): the Fe and Pt
+models of the SKFitter paper, whose AHC / SHC are within 16% / 5% of first-principles values, are green on M2-M4
+(gap median 9% / 5%, Fe small-gap ratio 0.85 over 39 gaps; character median 0.00 / 0.01); the Mn3Ir models, whose
+AHC is ~2x off, are red on M2 (median 23-35%, small gaps 2.7-3.4x too large). M3 separates less sharply for
+one-element crystals (few channels), and M1 still needs off-path data for Fe and Pt.
 """
 from __future__ import annotations
 
@@ -414,6 +417,7 @@ def summary_lines(rep):
     L.append(f"Overall (worst of M1-M3): {rep['overall'].upper()}"
              + (f", limited by {', '.join(rep['limited_by'])}" if rep["limited_by"] else "")
              + (f"; flags: {', '.join(rep['flags'])}" if rep["flags"] else "")
-             + ". Thresholds are provisional (to be calibrated on Fe, Pt).")
+             + ". Thresholds: M2-M4 checked on Fe, Pt (AHC/SHC within 16% / 5% of first principles: green) "
+               "and Mn3Ir (AHC ~2x off: red); M1 not yet calibrated.")
     L += [f"Note: {n}" for n in rep["notes"]]
     return L
