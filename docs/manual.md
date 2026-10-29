@@ -83,6 +83,25 @@ A TOML file. Paths are relative to the configuration file.
 
 Files may be gzipped (`.gz`).
 
+#### `[dft.extra]`: band data off the k-path
+
+A band fit to a k-path fixes the model only along that path. Responses that integrate over the whole Brillouin zone
+(anomalous and spin Hall conductivities) also depend on the bands elsewhere. A second QE `calculation = 'bands'`
+run from the same SCF at a list of k-points (e.g. the points of a uniform grid that are distinct by symmetry and
+not on the path, written as a `crystal_b` list with 1 point per node) can be fitted together with the path:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `xml` | – | the `pw.x` XML of that run (same `nbnd` as the path run; its E_F should equal the path's) |
+| `weight` | 1 | weight of these k-points relative to the path (the `fermi_weight` and `gap_weight` terms apply to them too) |
+| `holdout` | 0 | fraction of the points (random) left out of the fit and only reported, as a test of the model away from the fitted data |
+| `seed` | 0 | the random choice of the held-out points |
+
+The k-points are not part of the k-path: they get no symmetry-point weight and are not in the band plots, and the
+reported RMSE is still the path's. The fit report adds `extra_kpoints` (RMSE, RMSE within 1 eV of E_F and gap errors
+near E_F, for the fitted and the held-out points). Quantum ESPRESSO only; not yet combined with `model_states_only`
+or `scissor`.
+
 ### `[model]`
 
 | Key | Default | Meaning |
@@ -138,12 +157,12 @@ rename the integrals for the element pairs with the same bands.
 | `tolerance` | 1e-10 | relative change of the loss (and of the parameters) at which a least-squares start stops; a looser value such as 1e-6 ends long fits much earlier - compare its result with the default before relying on it |
 | `overlap_floor` | 0.05 | non-orthogonal models: the smallest eigenvalue the overlap matrix S(k) may take at the fitted k-points; below it a penalty is added. A nearly singular S sends states to very high energies, which a fit can exploit to drop unwanted states from the fitted window at a few k-points (an unphysical model; `skfitter berry` then fails with 'not positive definite'). The fit reports the smallest eigenvalue on the fitted k-points and on random k-points of the zone; 0 switches the penalty off |
 | `seed` | 0 | random seed |
-| `refine_max_nfev` | 300 | evaluations of the final refinement |
+| `refine_max_nfev` | 300 | iterations of the final least-squares refinement (each needs a Jacobian, i.e. one band evaluation per parameter, which is not counted: 300 iterations of a 400-parameter model are ~120 000 band evaluations; use `tolerance` to stop on a plateau) |
 | `maxiter`, `popsize` | 200, 15 | differential evolution |
 | `k_stride` | 1 | use every n-th k-point |
 | `fermi_weight`, `fermi_window` | 1, 0.5 | weight w_F of bands near E_F: w = 1 + (w_F − 1) exp(−(E/ε_F)²) |
 | `symmetry_weight`, `symmetry_width` | 1, 2 | weight w_S at the high-symmetry points (and that many neighbours) |
-| `gap_weight` | 0 (off) | adds a residual for the gap ΔE = E₍ₙ₊₁₎ − Eₙ between every pair of neighbouring fitted bands near E_F: √w_G · exp(−(E_mid/ε_G)²) · Δ₀/(ΔE_DFT + Δ₀) · (ΔE_TB − ΔE_DFT). The Berry curvature goes as 1/ΔE², so the anomalous and spin Hall conductivities depend on the small spin–orbit and exchange gaps near E_F, which a fit of absolute energies (`fermi_weight`) does not target: a common shift of two bands costs as much as a wrong splitting. Gaps well below Δ₀ count with their absolute error, larger ones with Δ₀ times their relative error. Try 5–20 |
+| `gap_weight` | 0 (off) | adds a residual for the gap ΔE = E₍ₙ₊₁₎ − Eₙ between every pair of neighbouring fitted bands near E_F: √w_G · exp(−(E_mid/ε_G)²) · Δ₀/(ΔE_DFT + Δ₀) · (ΔE_TB − ΔE_DFT). The Berry curvature goes as 1/ΔE², so the anomalous and spin Hall conductivities depend on the small spin–orbit and exchange gaps near E_F, which a fit of absolute energies (`fermi_weight`) does not target: a common shift of two bands costs as much as a wrong splitting. Gaps well below Δ₀ count with their absolute error, larger ones with Δ₀ times their relative error. Together with `fermi_weight = 10` the gap residuals need `gap_weight` ≈ 100–1000 to carry a noticeable share of the fit (Mn3Ir: 2% of the loss at 10, 16% at 100, 66% at 1000) |
 | `gap_scale`, `gap_window` | 0.05, 0.5 | Δ₀ and ε_G above (eV); E_mid is the pair's mean DFT energy relative to E_F |
 | `gap_min`, `gap_max` | 0.005, 0.5 | only pairs with gap_min ≤ ΔE_DFT ≤ gap_max (eV) are used; gap_min leaves out symmetry doublets (Kramers or P·T pairs) that an unsymmetrised DFT run splits by a few meV |
 | `start_set` | `"harrison"` | starting values and bounds: a bundled set (`skfitter params`) or `"default"` |

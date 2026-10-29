@@ -1026,7 +1026,28 @@ def build_fitter(cfg: dict, project_dir: str):
     apply_state_filter(fitter, cfg, project_dir)
     if float(cfg.get("scissor") or 0.0):
         fitter.apply_scissor(float(cfg["scissor"]))       # cfg['scissor']: shift the DFT conduction bands (eV)
+    if cfg.get("extra_data"):
+        attach_extra_data(fitter, cfg["extra_data"])
     return fitter
+
+
+def attach_extra_data(fitter, ed: dict):
+    """Read the off-path band data of [dft.extra] (a pw.x XML of a calculation='bands' run at listed k-points, from
+    the same SCF as the path) and add them to the fitter (SKFitter.set_extra_kpoints)."""
+    sk = get_skfitter()
+    d = sk.read_qe_xml(ed["xml"])
+    if d.get("eig_down") is not None:
+        raise ValueError("[dft.extra]: collinear spin-polarised (LSDA) data are not supported yet.")
+    ef = float(fitter.efermi)
+    if d.get("efermi") is not None and abs(float(d["efermi"]) - ef) > 2e-3:
+        print(f"[WARN] [dft.extra]: E_F of {os.path.basename(ed['xml'])} is {float(d['efermi']):.4f} eV, the path's "
+              f"{ef:.4f} eV; the path's E_F is used (both runs should come from the same SCF).")
+    ex = fitter.set_extra_kpoints(d["kpoints_cart"], np.asarray(d["eig_up"], float) - ef,
+                                  weight=float(ed.get("weight", 1.0)), holdout=float(ed.get("holdout", 0.0)),
+                                  seed=int(ed.get("seed", 0)), label=os.path.basename(ed["xml"]))
+    print(f"[INFO] [dft.extra]: {len(ex['k_fit']) + len(ex['k_test'])} k-points from {ex['label']} "
+          f"({len(ex['k_test'])} held out).")
+    return ex
 
 
 def _make_fitter(cfg: dict, project_dir: str):

@@ -3303,7 +3303,7 @@ class SKFitter:
 
     GAP_DEFAULTS = {"gap_scale": 0.05, "gap_min": 0.005, "gap_max": 0.5, "gap_window": 0.5}
 
-    def _build_gap_weights(self, gap_weight, gap_scale=0.05, gap_min=0.005, gap_max=0.5, gap_window=0.5):
+    def _build_gap_weights(self, gap_weight, gap_scale=0.05, gap_min=0.005, gap_max=0.5, gap_window=0.5, dft=None):
         """
         Weights G[k, n] (n = 0 ... nb-2) of the gap residuals G * (dE_TB - dE_DFT), dE = E_{n+1} - E_n between
         neighbouring fitted bands at k (see fit(gap_weight=...)):
@@ -3317,7 +3317,7 @@ class SKFitter:
         """
         if gap_weight < 0 or gap_scale <= 0 or gap_window <= 0 or gap_min < 0 or gap_max <= gap_min:
             raise ValueError("gap_weight must be >= 0, gap_scale and gap_window > 0 and 0 <= gap_min < gap_max.")
-        dft = np.asarray(self.target_dft_bands, dtype=float)
+        dft = np.asarray(self.target_dft_bands if dft is None else dft, dtype=float)
         if dft.shape[1] < 2:
             return None
         dD = np.diff(dft, axis=1)
@@ -3361,6 +3361,98 @@ class SKFitter:
         return {"rms_meV": 1000.0 * float(np.sqrt(np.mean(err ** 2))),
                 "median_relative": float(np.median(np.abs(err) / dD[sel])), "n_pairs": int(sel.sum())}
 
+    # ---- band data off the k-path (a second data set: e.g. a uniform grid of k-points) ----
+    def set_extra_kpoints(self, kpoints_cart, energies, weight=1.0, holdout=0.0, seed=0, label="extra"):
+        """
+        Add DFT bands at k-points that are not on the k-path (Cartesian, 1/Angstrom, with the 2 pi; energies (nk,
+        nbands) relative to the same E_F as the path, all bands of the DFT run in ascending order). The fitted window
+        (target_indices) is taken from them as for the path. A fraction `holdout` of the points (random, `seed`) is
+        left out of the fit and only reported (extra_error_report), as a test of the model away from the fitted
+        data. The fitted points add residuals sqrt(weight) * (E_TB - E_DFT) (with the Fermi-band weights of the fit,
+        and gap residuals when gap_weight > 0); they are not part of the k-path, the band plots or the reported
+        path RMSE. Needs the fast model.
+        """
+        k = np.asarray(kpoints_cart, dtype=float).reshape(-1, 3)
+        E = np.asarray(energies, dtype=float)
+        if E.ndim != 2 or E.shape[0] != len(k):
+            raise ValueError("energies must have shape (number of k-points, number of bands).")
+        if not self.target_indices or E.shape[1] <= max(self.target_indices):
+            raise ValueError(f"The extra band data have {E.shape[1]} bands, fewer than the fitted window needs "
+                             f"(up to band {max(self.target_indices or [0]) + 1}): use the same nbnd as the path run.")
+        if getattr(self, "state_filter", None) is not None or float(getattr(self, "scissor", 0.0) or 0.0):
+            raise ValueError("Extra k-points cannot be combined with model_states_only or scissor (yet).")
+        if not 0.0 <= float(holdout) < 1.0 or float(weight) < 0:
+            raise ValueError("holdout must be in [0, 1) and weight >= 0.")
+        D = E[:, self.target_indices]
+        test = np.zeros(len(k), bool)
+        n_test = int(round(float(holdout) * len(k)))
+        if n_test:
+            test[np.random.default_rng(int(seed)).choice(len(k), n_test, replace=False)] = True
+        self.extra = {"label": str(label), "weight": float(weight), "holdout": float(holdout), "seed": int(seed),
+                      "k_fit": k[~test], "dft_fit": D[~test], "k_test": k[test], "dft_test": D[test]}
+        self._extra_phase = {}
+        self._extra_w = None
+        self._extra_gap_w = None
+        return self.extra
+
+    def _extra_bands(self, params, which="fit"):
+        """TB bands of the fitted window at the extra k-points ('fit' or 'test')."""
+        ex = self.extra
+        if which not in self._extra_phase:
+            fm = self._prepare_fast_model()
+            self._extra_phase[which] = np.exp(1j * (ex[f"k_{which}"] @ fm["d_vec"].T))
+        return self._fast_bands(params, self._extra_phase[which])[:, self.target_tb_band_indices]
+
+    def _extra_n_residuals(self):
+        ex = getattr(self, "extra", None)
+        if not ex or not len(ex["k_fit"]):
+            return 0
+        nk, nb = ex["dft_fit"].shape
+        return nk * nb + (nk * (nb - 1) if getattr(self, "_extra_gap_w", None) is not None else 0)
+
+    def _extra_residuals(self, params):
+        """Residuals of the fitted extra k-points (bands, then gaps), or None without extra data."""
+        ex = getattr(self, "extra", None)
+        if not ex or not len(ex["k_fit"]) or ex["weight"] <= 0:
+            return None
+        E, D = self._extra_bands(params, "fit"), ex["dft_fit"]
+        w = getattr(self, "_extra_w", None)
+        w = np.sqrt(ex["weight"]) if w is None else w
+        r = (np.where(np.isnan(D), 0.0, E - D) * w).ravel()
+        G = getattr(self, "_extra_gap_w", None)
+        if G is not None:
+            d = np.diff(E, axis=1) - np.diff(D, axis=1)
+            r = np.concatenate([r, np.where(G > 0, G * np.nan_to_num(d), 0.0).ravel()])
+        return r
+
+    def extra_error_report(self, params=None, fermi_window=1.0, gap_window=0.5, gap_min=0.005, gap_max=0.5):
+        """
+        Unweighted errors at the extra (off-path) k-points, for the fitted ones ('fit') and those held out
+        ('holdout'): number of k-points, RMSE over the fitted bands and within fermi_window of E_F (meV), and the
+        gap errors near E_F as in gap_error_report. {} without extra data.
+        """
+        ex = getattr(self, "extra", None)
+        if not ex:
+            return {}
+        params = self.opt_params if params is None else params
+        out = {}
+        for which, name in (("fit", "fit"), ("test", "holdout")):
+            D = ex[f"dft_{which}"]
+            if not len(D):
+                continue
+            E = self._extra_bands(params, which)
+            err2 = (E - D) ** 2
+            near = np.abs(np.nan_to_num(D, nan=np.inf)) < fermi_window
+            dD, dT = np.diff(D, axis=1), np.diff(E, axis=1)
+            mid = 0.5 * (D[:, 1:] + D[:, :-1])
+            sel = np.isfinite(dD) & (dD >= gap_min) & (dD <= gap_max) & (np.abs(np.nan_to_num(mid, nan=1e3)) < gap_window)
+            ge = dT[sel] - dD[sel]
+            out[name] = {"n_k": int(len(D)), "rmse_meV": 1000.0 * float(np.sqrt(np.nanmean(err2))),
+                         "near_fermi_meV": 1000.0 * float(np.sqrt(np.nanmean(err2[near]))) if near.any() else float("nan"),
+                         "gap_rms_meV": 1000.0 * float(np.sqrt(np.mean(ge ** 2))) if sel.any() else float("nan"),
+                         "gap_median_relative": float(np.median(np.abs(ge) / dD[sel])) if sel.any() else float("nan")}
+        return out
+
     def _active_sqrt_weights(self):
         w = getattr(self, "_sqrt_weights", None)
         if w is None:
@@ -3402,6 +3494,9 @@ class SKFitter:
             g = self._gap_residuals(E, dft)
             if g is not None:
                 total_loss += float(np.sum(g ** 2))
+            x = self._extra_residuals(self._param_vec_to_dict(param_vec))
+            if x is not None:
+                total_loss += float(np.sum(x ** 2))
             return total_loss if np.isfinite(total_loss) else 1e9
         except Exception:
             return 1e9
@@ -3415,6 +3510,9 @@ class SKFitter:
             g = self._gap_residuals(E, dft)
             if g is not None:
                 r = np.concatenate([r, g])
+            x = self._extra_residuals(self._param_vec_to_dict(param_vec))
+            if x is not None:
+                r = np.concatenate([r, x])
             if self.non_orthogonal and float(getattr(self, "overlap_floor", 0.0) or 0.0) > 0:
                 r = np.concatenate([r, self._overlap_penalty(self._param_vec_to_dict(param_vec))])
             if not np.all(np.isfinite(r)):
@@ -3426,6 +3524,7 @@ class SKFitter:
             n = nk * len(self.target_tb_band_indices)
             if getattr(self, "_gap_w", None) is not None:
                 n += nk * (len(self.target_tb_band_indices) - 1)
+            n += self._extra_n_residuals()
             if self.non_orthogonal and float(getattr(self, "overlap_floor", 0.0) or 0.0) > 0:
                 n += nk
             return np.full(n, 1e3)
@@ -3512,6 +3611,17 @@ class SKFitter:
             self.fit_tolerance = float(tolerance)
         if overlap_floor is not None:
             self.overlap_floor = float(overlap_floor)
+        ex = getattr(self, "extra", None)
+        if ex and len(ex["k_fit"]):
+            Wx = np.full(ex["dft_fit"].shape, ex["weight"])
+            if add_weight_at_fermi_bands:
+                Wx *= 1.0 + (fermi_weight - 1.0) * np.exp(-(np.nan_to_num(ex["dft_fit"], nan=1e3) / fermi_window) ** 2)
+            self._extra_w = np.sqrt(Wx)
+            self._extra_gap_w = (np.sqrt(ex["weight"]) * self._build_gap_weights(
+                float(gap_weight), float(gap_scale), float(gap_min), float(gap_max), float(gap_window),
+                dft=ex["dft_fit"])) if gap_weight and float(gap_weight) > 0 else None
+            print(f"[INFO] Extra k-points ({ex['label']}): {len(ex['k_fit'])} fitted with weight {ex['weight']:g}, "
+                  f"{len(ex['k_test'])} held out for testing.")
         self._gap_w = None
         if gap_weight and float(gap_weight) > 0:
             self._gap_w = self._build_gap_weights(float(gap_weight), float(gap_scale), float(gap_min),

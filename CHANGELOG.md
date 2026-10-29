@@ -8,6 +8,11 @@
   Blocks in which L vanishes (inside e_g, inside pz) get no parameter. A family listed by name keeps one λ, so
   configurations and saved fits load unchanged; equal block λ reproduce the one-λ model, and `start_from` a one-λ
   fit starts every block at the family's value.
+- Band data off the k-path: `[dft.extra]` (xml, weight, holdout, seed) adds a second QE bands run at listed
+  k-points (e.g. a uniform grid off the path, same SCF) to the fit, with a held-out fraction that is only reported.
+  The fit report gives `extra_kpoints` (RMSE, near-E_F RMSE and gap errors for the fitted and held-out points).
+  Mn3Ir: the path-fitted model has 83 meV RMSE within 1 eV of E_F on 140 grid points against 45 meV on the path.
+- Manual: `refine_max_nfev` counts least-squares iterations (the Jacobian evaluations are not counted).
 - Gap-weighted fits: new `[fit]` keys `gap_weight` (0 = off), `gap_scale`, `gap_window`, `gap_min`, `gap_max` add
   residuals for the gaps between neighbouring fitted bands near E_F, weighted towards their relative error. The
   Berry curvature goes as 1/gap², so these gaps control the anomalous and spin Hall conductivities. The fit report

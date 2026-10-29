@@ -82,6 +82,21 @@ def load_config(path: str) -> dict:
     out_dir = os.path.join(here, str(raw.get("output", "out")))
     dft = dict(raw.get("dft") or {})
     code = dft.pop("code", "espresso")
+    extra = dft.pop("extra", None)                 # [dft.extra]: band data at k-points off the path
+    extra_data = None
+    if extra is not None:
+        if code != "espresso":
+            raise ConfigError("[dft.extra] needs Quantum ESPRESSO data (code = 'espresso')")
+        unknown = [k for k in extra if k not in ("xml", "bands_in", "weight", "holdout", "seed")]
+        if unknown:
+            raise ConfigError(f"[dft.extra] unknown key(s): {', '.join(unknown)} (expected xml, weight, holdout, seed)")
+        if "xml" not in extra:
+            raise ConfigError("[dft.extra] xml is required (the pw.x XML of the run at the extra k-points)")
+        xp = os.path.join(here, str(extra["xml"]))
+        if not os.path.isfile(xp):
+            raise ConfigError(f"[dft.extra] xml: file not found: {xp}")
+        extra_data = {"xml": xp, "weight": float(extra.get("weight", 1.0)), "holdout": float(extra.get("holdout", 0.0)),
+                      "seed": int(extra.get("seed", 0))}
     if code not in DFT_KEYS:
         raise ConfigError(f"[dft] code must be 'espresso' or 'vasp', not {code!r}")
     sources = {}
@@ -102,6 +117,8 @@ def load_config(path: str) -> dict:
         if key not in MODEL_KEYS:
             raise ConfigError(f"[model] unknown key {key!r} (expected one of {', '.join(sorted(MODEL_KEYS))})")
         model[MODEL_KEYS[key]] = value
+    if extra_data:
+        model["extra_data"] = extra_data
     if "orbital_config" not in model:
         raise ConfigError("[model] orbitals is required, e.g. orbitals = { Mo = [\"d\"], S = [\"p\"] }")
     if model["hopping_mode"] not in ("decay", "shell"):
@@ -279,6 +296,13 @@ def _report(conf, fitter, r, wall):
         g = fitter.gap_error_report()
         out["gaps_near_fermi"] = {"rms_meV": round(g["rms_meV"], 2), "median_relative": round(g["median_relative"], 3),
                                   "n_pairs": g["n_pairs"]}
+    except Exception:  # noqa: BLE001
+        pass
+    try:                                            # off-path k-points ([dft.extra]): fitted and held out
+        xr = fitter.extra_error_report()
+        if xr:
+            out["extra_kpoints"] = {w: {k: (round(v, 3) if isinstance(v, float) else v) for k, v in d.items()}
+                                    for w, d in xr.items()}
     except Exception:  # noqa: BLE001
         pass
     if fitter.non_orthogonal:
@@ -604,6 +628,10 @@ def cmd_fit(conf, args, log):
     if g and g["n_pairs"]:
         _say(f"Gaps near E_F (within 0.5 eV, 5-500 meV): RMS error {g['rms_meV']:.1f} meV, median relative error "
              f"{100 * g['median_relative']:.0f}% over {g['n_pairs']} band pairs")
+    for w, d in (out.get("extra_kpoints") or {}).items():
+        _say(f"Off-path k-points, {'fitted' if w == 'fit' else 'held out'} ({d['n_k']}): RMSE {d['rmse_meV']:.1f} meV "
+             f"({d['near_fermi_meV']:.1f} meV within 1 eV of E_F), gaps near E_F {d['gap_rms_meV']:.1f} meV, "
+             f"median relative {100 * d['gap_median_relative']:.0f}%")
     ov = out.get("overlap_min_eig")
     if ov:
         floor = float(getattr(fitter, "overlap_floor", 0.0) or 0.0)

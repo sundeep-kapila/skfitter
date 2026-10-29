@@ -234,3 +234,24 @@ def test_gap_weight_keys(config, tmp_path):
     assert (kw["gap_weight"], kw["gap_scale"], kw["gap_min"], kw["gap_max"], kw["gap_window"]) == (8, 0.03, 0.002, 0.4, 0.7)
     kw0 = J.fit_kwargs(load_config(config)["cfg"], load_config(config)["opts"], {}, {}, [])
     assert kw0["gap_weight"] == 0.0
+
+
+def test_extra_kpoints_section(config, tmp_path):
+    """[dft.extra] is read and attached to the fitter; unknown keys are refused (model_states_only is not combined
+    with extra k-points yet, so it is dropped here)."""
+    from skfitter import cli
+    from skfitter.cli import ConfigError, load_config
+    d = _paths.example_dir("hbn-valley").replace("\\", "/")
+    text = open(config, encoding="utf-8").read().replace(
+        "[model]", f'[dft.extra]\nxml = "{d}/qe_bands.xml"\nholdout = 0.25\n\n[model]', 1).replace("model_states_only = true\n", "")
+    p = tmp_path / "extra.toml"
+    p.write_text(text, encoding="utf-8")
+    c = load_config(str(p))
+    assert c["cfg"]["extra_data"]["holdout"] == 0.25
+    cli._project(c, lambda *a: None)
+    f = cli._fitter(c, lambda *a: None)
+    n = len(f.extra["k_fit"]) + len(f.extra["k_test"])
+    assert n == len(f.kpoints) and len(f.extra["k_test"]) == round(0.25 * n)
+    p.write_text(text.replace("holdout = 0.25", "holdout = 0.25\nbogus = 1"), encoding="utf-8")
+    with pytest.raises(ConfigError, match="dft.extra"):
+        load_config(str(p))
