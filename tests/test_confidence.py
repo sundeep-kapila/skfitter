@@ -38,6 +38,12 @@ class Helpers(unittest.TestCase):
         self.assertGreater(st["rms_meV"], 5.0)
         self.assertLess(st["small_gap_ratio_median"], 1.0)
         self.assertAlmostEqual(C._gap_stats(E + 0.2, E, 0.5)["rms_meV"], 0.0)   # a common shift: no gap error
+        # a doublet the model keeps degenerate (P·T) and an unsymmetrised DFT run splits by 6 meV is not a gap
+        D = np.array([[-0.2, -0.194, 0.1]])
+        T = np.array([[-0.2, -0.2, 0.1]])
+        st = C._gap_stats(T, D, 0.5)
+        self.assertEqual(st["n_doublets_left_out"], 1)
+        self.assertEqual(st["n_pairs"], 1)
 
     def test_character(self):
         from skfitter import confidence as C

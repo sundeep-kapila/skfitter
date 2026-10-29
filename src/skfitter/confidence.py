@@ -145,17 +145,25 @@ def dft_states(fitter, dft, chans):
     return {"E": E, "C": Cn, "on_model": on_model, "total": total}
 
 
+DOUBLET_TB = 5e-4          # a model pair this close is degenerate by symmetry (Kramers, P·T) ...
+DOUBLET_DFT = 0.010        # ... and a DFT gap below this is then taken as the same doublet, split by an
+#                            unsymmetrised DFT run (EuMn2Bi2: up to 6.6 meV), not as a gap
+
+
 def _gap_stats(Etb, Edft, window, gmin=0.005, gmax=0.5, small=0.05):
     dD, dT = np.diff(Edft, axis=1), np.diff(Etb, axis=1)
     mid = 0.5 * (Edft[:, 1:] + Edft[:, :-1])
     sel = np.isfinite(dD) & (dD >= gmin) & (dD <= gmax) & (np.abs(np.nan_to_num(mid, nan=1e3)) < window)
+    doublet = sel & (dT < DOUBLET_TB) & (dD < DOUBLET_DFT)
+    sel = sel & ~doublet
     if not sel.any():
-        return {"n_pairs": 0}
+        return {"n_pairs": 0, "n_doublets_left_out": int(doublet.sum())}
     err = dT[sel] - dD[sel]
     rel = np.abs(err) / dD[sel]
     sm = sel & (dD < small)
     ratio = (dT[sm] / dD[sm]) if sm.any() else np.array([])
-    return {"n_pairs": int(sel.sum()), "rms_meV": 1e3 * float(np.sqrt(np.mean(err ** 2))),
+    return {"n_pairs": int(sel.sum()), "n_doublets_left_out": int(doublet.sum()),
+            "rms_meV": 1e3 * float(np.sqrt(np.mean(err ** 2))),
             "median_relative": float(np.median(rel)), "n_small": int(sm.sum()),
             "small_gap_ratio_median": float(np.median(ratio)) if len(ratio) else None,
             "small_gap_log_ratio": float(np.median(np.abs(np.log(np.maximum(ratio, 1e-6))))) if len(ratio) else None}
@@ -377,7 +385,8 @@ def summary_lines(rep):
         if v and v.get("n_pairs"):
             sm = (f", gaps < 50 meV model/DFT x{v['small_gap_ratio_median']:.2f} ({v['n_small']})"
                   if v.get("small_gap_ratio_median") is not None else "")
-            parts.append(f"{name}: RMS {v['rms_meV']:.0f} meV, median {100 * v['median_relative']:.0f}%{sm}")
+            dl = f", {v['n_doublets_left_out']} split doublets left out" if v.get("n_doublets_left_out") else ""
+            parts.append(f"{name}: RMS {v['rms_meV']:.0f} meV, median {100 * v['median_relative']:.0f}%{sm}{dl}")
     L.append("M2 gaps near E_F: " + "; ".join(parts) + f"   [{b['grade']}]")
     c = m["M3"]
     parts = [f"{n}: median {v['median_tvd']:.2f}, 90% {v['p90_tvd']:.2f} ({v['n_states']} states"

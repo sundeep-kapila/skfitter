@@ -50,7 +50,7 @@ not show (Mn3Ir: fits of similar path error gave anomalous Hall conductivities f
 | Metric | What it compares | Grade (provisional) |
 | --- | --- | --- |
 | M1 | band RMSE at off-path DFT k-points the fit did not use (`[dft.extra]`: all of them for a fit made without them, else the held-out ones) and its ratio to the path RMSE | green ≤ 1.25× and ≤ 50 meV; amber ≤ 1.6× and ≤ 100 meV |
-| M2 | gaps between neighbouring bands (5–500 meV): RMS, median relative error, and model/DFT ratio of the 5–50 meV gaps (graded when there are ≥ 10) on the path and the unseen points | median ≤ 15% and ratio within 1.5×; amber ≤ 30%, 2× |
+| M2 | gaps between neighbouring bands (5–500 meV): RMS, median relative error, and model/DFT ratio of the 5–50 meV gaps (graded when there are ≥ 10) on the path and the unseen points; a pair the model keeps degenerate (< 0.5 meV, Kramers or P·T) with a DFT gap below 10 meV is a doublet split by an unsymmetrised DFT run and is left out | median ≤ 15% and ratio within 1.5×; amber ≤ 30%, 2× |
 | M3 | orbital character of each state: weights on the model's (element, l) families from the model's Löwdin eigenvector and from the DFT projections (`[dft] projwfc`, `[dft.extra] projwfc`), total-variation distance (0 same, 1 nothing in common); families without a projection state in the pseudopotential are left out, and states with < 50% weight on the model's families go to M4 | median ≤ 0.10; amber ≤ 0.20 |
 | M4 | DFT weight on projected families the model lacks (graded); weight on no projected orbital (reported) | ≤ 3%; amber ≤ 8% |
 | M7 | non-orthogonal models: smallest eigenvalue of S(k) (path, random k) and the largest coupling of the Löwdin H beyond the SK neighbour range (12³ mesh) | S ≥ 0.3 and ≤ 10 meV; amber S ≥ 0.1, ≤ 50 meV |
