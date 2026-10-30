@@ -856,7 +856,7 @@ def cmd_berry(conf, args, log):
 def cmd_run(conf, args, log):
     cmd_fit(conf, args, log)
     if conf["properties"]:
-        return cmd_berry(conf, argparse.Namespace(only=None, index=None), log)
+        return cmd_berry(conf, argparse.Namespace(only=None, index=None, workers=getattr(args, "workers", None)), log)
     return 0
 
 
