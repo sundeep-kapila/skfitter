@@ -6,8 +6,9 @@ non-collinear) run, read from Quantum ESPRESSO or VASP into one form:
      "pairs": (nk, nb) bool, "pair_rule": str, "source": [files]}
 
 Quantum ESPRESSO: bands.x with lsigma(1:3) = .true. on the bands run writes <filband> (the energies) and <filband>.1,
-.2, .3 (<sigma_x>, <sigma_y>, <sigma_z>), each '&plot nbnd= N, nks= M /' then per k-point its coordinates (Cartesian,
-2 pi / alat) and nbnd values in fixed-width columns. bands.x needs lsym = .false. and no_overlap = .true. so the bands
+.2, .3, each '&plot nbnd= N, nks= M /' then per k-point its coordinates (Cartesian, 2 pi / alat) and nbnd values in
+fixed-width columns. The values are the spin <S_x,y,z> in units of hbar (at most 1/2: a QE 7.5 WSe2 run gives 0.500 at
+the K valence-band top); read_qe doubles them, so sigma is the Pauli expectation value (at most 1), as for VASP. bands.x needs lsym = .false. and no_overlap = .true. so the bands
 stay in ascending energy as in pw.x's XML; check_against() verifies that against the bands run.
 
 VASP (LSORBIT or LNONCOLLINEAR, LORBIT >= 10): vasprun.xml's projections hold the total weight and m_x, m_y, m_z per
@@ -53,8 +54,12 @@ def read_filband(path: str):
     return a[:, :3], a[:, 3:]
 
 
+QE_SPIN_TO_SIGMA = 2.0              # bands.x writes <S> = <sigma> / 2 (hbar units)
+
+
 def read_qe(energies_path: str) -> dict:
-    """The spin texture of bands.x: `energies_path` is the filband file; its .1 .2 .3 sit next to it."""
+    """The spin texture of bands.x: `energies_path` is the filband file; its .1 .2 .3 sit next to it (<S> in hbar,
+    returned as <sigma> = 2 <S>)."""
     k, e = read_filband(energies_path)
     out = {"code": "espresso", "energies": e, "kpoints": k, "kpoint_units": "2pi/alat (Cartesian)", "site": None,
            "source": [energies_path] + [energies_path + s for s in (".1", ".2", ".3")]}
@@ -63,7 +68,7 @@ def read_qe(energies_path: str) -> dict:
         if s.shape != e.shape or not np.allclose(kk, k, atol=1e-4):
             raise SpinError(f"{os.path.basename(energies_path)}.{i}: {s.shape[0]} k-points x {s.shape[1]} bands "
                             f"(or other k-points); the energies file has {e.shape[0]} x {e.shape[1]}")
-        out["s" + ax] = s
+        out["s" + ax] = QE_SPIN_TO_SIGMA * s
     return _finish(out)
 
 

@@ -102,7 +102,7 @@ def fake_spin(example, shift=0.0, drop=None, pair=False):
     files = {"qe_spin": filband(k, E, "{:9.3f}")}
     for i, s in enumerate((sx, sy, sz), 1):
         if drop != i:
-            files[f"qe_spin.{i}"] = filband(k, s, "{:9.4f}")
+            files[f"qe_spin.{i}"] = filband(k, s / 2, "{:9.4f}")          # bands.x writes <S> = <sigma> / 2
     return files
 
 
