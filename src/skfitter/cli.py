@@ -434,8 +434,9 @@ def cmd_info(conf, args, log):
         from skfitter import spin_texture as S
         sm = S.summary(_load_spin(conf, dft), m.get("efermi"))
         _say(f"Spin      {sm['code']}: <sigma_x,y,z> of {sm['bands']} bands x {sm['kpoints']} k-points, "
-             f"{100 * sm['pairs_share']:.0f}% of the states in degenerate pairs, largest |<sigma>| within 1 eV of "
-             f"E_F {sm['max_norm_near_fermi']}" + (", per site" if sm["per_site"] else ""))
+             f"{100 * sm['pairs_share']:.0f}% of the states in degenerate pairs (spin per state not defined there), "
+             f"largest |<sigma>| of the other states within 1 eV of E_F: {sm['max_norm_near_fermi']}"
+             + (", per site" if sm["per_site"] else ""))
     f = _fitter(conf, log)
     d = J.describe_fitter(f)["info"]
     st = f.structure
