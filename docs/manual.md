@@ -134,8 +134,26 @@ A TOML file. Paths are relative to the configuration file.
 | `scf` | QE: the SCF output (Fermi level, magnetic moments) |
 | `projwfc` | QE: the `projwfc.x` `filproj` file (orbital projections); the spin-down file `..._down` next to an `..._up` file is read too |
 | `vasprun`, `kpoints` | VASP: `vasprun.xml` (with `LORBIT = 11` for projections) and the line-mode `KPOINTS` |
+| `archive` | one zip with the run's files instead of the keys above (see below) |
+| `spin` | the DFT spin texture ⟨σ_x⟩, ⟨σ_y⟩, ⟨σ_z⟩ of every band and k-point (spin-orbit / non-collinear runs): QE `true` with an archive, or the `bands.x` energies file, e.g. `"qe_spin"` (its `.1 .2 .3` next to it); VASP `true` (from `vasprun.xml`'s projections) |
 
 Files may be gzipped (`.gz`).
+
+**A run as one zip.** `archive = "run.zip"` takes the files from a zip, found by their role: Quantum ESPRESSO's own
+names (`qe_bands.xml`, `qe_bands.in`, `qe_scf.out`, `qe_projwfc_up`, the `bands.x` files `qe_spin`, `qe_spin.1/.2/.3`),
+the same with a run's seed in front (`<seed>_qe_bands.xml`, as in PRAYOG's downloads), `data-file-schema.xml`, and for
+VASP `vasprun.xml` and `KPOINTS`. A zip inside the zip is searched too (PRAYOG's `<seed>_qe_run.zip`); a file at the top
+level wins over one inside. The required files (and the spin files with `spin = true`) must be there: otherwise the
+error names what is missing and what the zip holds. If two files fit one role, name one: `xml = "results/a_qe_bands.xml"`
+(keys next to `archive` are names inside the zip). The files are unpacked once into `<output>/.dft_archive/`, and
+`skfitter info` lists which members were used. `[dft.extra]` takes `archive` (and `spin`) the same way.
+
+**Spin texture.** `skfitter info` reads it, checks it against the bands run (same k-points, same energies: bands.x
+must run on the bands run with `lsym = .false.` and `no_overlap = .true.`) and reports its size, the share of states in
+degenerate pairs (two neighbouring bands within 10 meV whose spins cancel: with inversion and time reversal, or P·T in an
+antiferromagnet, the spin of one state of a pair is arbitrary) and the largest |⟨σ⟩| near E_F. QE's bands.x gives the
+spin of the whole state; VASP's projections give it per ion as well (⟨σ⟩ = Σ m / Σ weight over the PAW spheres, so its
+length is an estimate). A collinear VASP run has no texture (its spin is up / down along SAXIS) and is refused.
 
 #### `[dft.extra]`: band data off the k-path
 
@@ -151,6 +169,7 @@ not on the path, written as a `crystal_b` list with 1 point per node) can be fit
 | `holdout` | 0 | fraction of the points (random) left out of the fit and only reported, as a test of the model away from the fitted data |
 | `seed` | 0 | the random choice of the held-out points |
 | `projwfc` | none | the `projwfc.x` file of that run: orbital character off the path for `skfitter confidence` (M3, M4) |
+| `archive`, `spin` | none | the run's files from one zip, and its bands.x spin texture, as in `[dft]` |
 
 The k-points are not part of the k-path: they get no symmetry-point weight and are not in the band plots, and the
 reported RMSE is still the path's. The fit report adds `extra_kpoints` (RMSE, RMSE within 1 eV of E_F and gap errors

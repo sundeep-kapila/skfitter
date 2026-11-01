@@ -355,6 +355,26 @@ def magnetic_possible(meta: dict) -> bool:
     return bool(meta.get("magnetic") or (meta.get("soc") and any(abs(v) >= 0.5 for v in meta.get("moments") or [])))
 
 
+def vasp_kpoint_selection(vrun, kfrac) -> np.ndarray:
+    """Indices of the k-points SKFitter uses from a VASP run: only the zero-weight ones of a hybrid run (weighted SCF
+    points plus a zero-weight path), and not a repeated point among the last few (as SKFitter._load_vasp_data)."""
+    kcart = np.asarray(vrun.final_structure.lattice.reciprocal_lattice.get_cartesian_coords(np.asarray(kfrac, float)),
+                       float)
+    keep = np.ones(len(kcart), bool)
+    weights = getattr(vrun, "kpoints_weights", None)
+    if weights is not None and len(weights) == len(kcart):
+        w = np.asarray(weights)
+        if np.any(w == 0) and np.any(w > 0):
+            keep &= (w == 0)
+    idx = np.where(keep)[0]
+    kc = kcart[idx]
+    valid = [True]
+    for i in range(1, len(kc)):
+        dist = np.linalg.norm(kc[i] - kc[i - 1])
+        valid.append(not (dist < 1e-5 and i > len(kc) - 5))
+    return idx[np.asarray(valid, bool)]
+
+
 def load_dft(vasprun_path: str, kpoints_path: str, log=print) -> dict:
     """Parse vasprun.xml (with projections when present). Mirrors the k-point selection of SKFitter."""
     from pymatgen.electronic_structure.core import Spin
@@ -399,23 +419,9 @@ def load_dft(vasprun_path: str, kpoints_path: str, log=print) -> dict:
     dn = np.asarray(eig[Spin.down][:, :, 0]) - efermi if Spin.down in eig else None
     magnetic = dn is not None and not np.allclose(up, dn, atol=1e-4)
 
-    recip = structure.lattice.reciprocal_lattice
     kfrac = np.asarray(vrun.actual_kpoints, float)
-    kcart = np.asarray(recip.get_cartesian_coords(kfrac), float)
-    keep = np.ones(len(kcart), bool)
-    weights = getattr(vrun, "kpoints_weights", None)  # same lookup as SKFitter._load_vasp_data
-    if weights is not None and len(weights) == len(kcart):
-        w = np.asarray(weights)
-        if np.any(w == 0) and np.any(w > 0):
-            keep &= (w == 0)
-    idx = np.where(keep)[0]
-    kc = kcart[idx]
-    valid = [True]
-    for i in range(1, len(kc)):
-        dist = np.linalg.norm(kc[i] - kc[i - 1])
-        valid.append(not (dist < 1e-5 and i > len(kc) - 5))
-    sel = idx[np.asarray(valid)]
-    kcart = kcart[sel]
+    sel = vasp_kpoint_selection(vrun, kfrac)
+    kcart = np.asarray(structure.lattice.reciprocal_lattice.get_cartesian_coords(kfrac), float)[sel]
 
     E = {"up": up[sel], "down": dn[sel] if (dn is not None and magnetic) else None}
     P = {}

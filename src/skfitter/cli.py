@@ -83,14 +83,29 @@ def load_config(path: str) -> dict:
     dft = dict(raw.get("dft") or {})
     code = dft.pop("code", "espresso")
     extra = dft.pop("extra", None)                 # [dft.extra]: band data at k-points off the path
+    archives = {}
+    spin_opt = dft.pop("spin", None)               # the DFT spin texture (QE bands.x lsigma files / VASP projections)
+    if dft.get("archive"):                         # one zip with the run's files, found by their role
+        dft, archives["dft"] = _from_archive(dft, code, here, out_dir, spin_opt is True and code == "espresso",
+                                             "[dft]")
+    spin = _spin_source(spin_opt, code, dft, here, "[dft]")
     extra_data = None
     if extra is not None:
         if code != "espresso":
             raise ConfigError("[dft.extra] needs Quantum ESPRESSO data (code = 'espresso')")
-        unknown = [k for k in extra if k not in ("xml", "bands_in", "projwfc", "weight", "holdout", "seed")]
+        extra = dict(extra)
+        unknown = [k for k in extra if k not in ("xml", "bands_in", "projwfc", "weight", "holdout", "seed", "archive",
+                                                 "spin")]
         if unknown:
-            raise ConfigError(f"[dft.extra] unknown key(s): {', '.join(unknown)} (expected xml, projwfc, weight, "
-                              "holdout, seed)")
+            raise ConfigError(f"[dft.extra] unknown key(s): {', '.join(unknown)} (expected xml, bands_in, projwfc, "
+                              "archive, spin, weight, holdout, seed)")
+        extra_spin = extra.pop("spin", None)
+        if extra.get("archive"):
+            files, archives["extra"] = _from_archive(
+                {k: v for k, v in extra.items() if k in ("archive", "xml", "bands_in", "projwfc")}, "espresso", here,
+                out_dir, extra_spin is True, "[dft.extra]")
+            extra.update(files)
+            extra.pop("archive", None)
         if "xml" not in extra:
             raise ConfigError("[dft.extra] xml is required (the pw.x XML of the run at the extra k-points)")
         xp = os.path.join(here, str(extra["xml"]))
@@ -104,6 +119,9 @@ def load_config(path: str) -> dict:
                 if not os.path.isfile(pp):
                     raise ConfigError(f"[dft.extra] {key}: file not found: {pp}")
                 extra_data[key] = pp
+        es = _spin_source(extra_spin, "espresso", extra, here, "[dft.extra]")
+        if es:
+            extra_data["spin"] = es["path"]
     if code not in DFT_KEYS:
         raise ConfigError(f"[dft] code must be 'espresso' or 'vasp', not {code!r}")
     sources = {}
@@ -114,6 +132,8 @@ def load_config(path: str) -> dict:
         if not os.path.isfile(p):
             raise ConfigError(f"[dft] {key}: file not found: {p}")
         sources[DFT_KEYS[code][key]] = p
+    if spin and spin["code"] == "vasp":
+        spin["path"] = sources.get("vasprun")
     need = ("qe_xml",) if code == "espresso" else ("vasprun", "kpoints")
     for role in need:
         if role not in sources:
@@ -153,10 +173,76 @@ def load_config(path: str) -> dict:
             raise ConfigError(f"[[property]] #{i + 1}: type must be one of {', '.join(PROPERTY_DEFAULTS)}")
         props.append({**PROPERTY_DEFAULTS[kind], **p, "source": "sk", "type": kind})
     return {"path": os.path.abspath(path), "name": name, "output": out_dir, "code": code, "sources": sources,
-            "cfg": model, "opts": opts, "start": start, "properties": props, "raw": raw}
+            "cfg": model, "opts": opts, "start": start, "properties": props, "raw": raw, "spin": spin,
+            "archives": archives}
+
+
+def _from_archive(section: dict, code: str, here: str, out_dir: str, spin: bool, label: str):
+    """The keys of a [dft] / [dft.extra] section that names an archive, with the files taken from the zip (absolute
+    paths) in place of member names; and {role: member} for the record. Keys given next to `archive` name members."""
+    from skfitter import dft_archive as A
+    section = dict(section)
+    zpath = os.path.join(here, str(section.pop("archive")))
+    roles = {"espresso": {"xml": "xml", "bands_in": "bands_in", "scf": "scf", "projwfc": "projwfc"},
+             "vasp": {"vasprun": "vasprun", "kpoints": "kpoints"}}[code]
+    explicit = {}
+    for key, value in section.items():
+        if key not in roles:
+            raise ConfigError(f"{label} unknown key {key!r} next to archive (member names: {', '.join(roles)})")
+        explicit[roles[key]] = value
+    need = ("xml",) if code == "espresso" else ("vasprun", "kpoints")
+    want = ("bands_in", "scf", "projwfc") if code == "espresso" and label == "[dft]" else \
+        (("bands_in", "projwfc") if code == "espresso" else ())
+    try:
+        files = A.resolve(zpath, code, out_dir, need=need, want=want, spin=spin, explicit=explicit, label=label)
+    except A.ArchiveError as exc:
+        raise ConfigError(str(exc)) from exc
+    out = {key: files[role] for key, role in roles.items() if files.get(role)}
+    if files.get("spin"):
+        out["spin"] = files["spin"]
+    return out, {"zip": files["_archive"], "members": files["_members"]}
+
+
+def _spin_source(value, code: str, section: dict, here: str, label: str):
+    """{'code', 'path'} of the spin texture a section asks for, or None. QE: spin = true with an archive (its bands.x
+    files), or spin = "path/to/qe_spin" (the bands.x energies file; its .1 .2 .3 next to it). VASP: spin = true (the
+    projections of vasprun.xml)."""
+    if value in (None, False):
+        section.pop("spin", None)
+        return None
+    if code == "vasp":
+        if value is not True:
+            raise ConfigError(f"{label} spin: true for VASP (the spin is read from vasprun.xml's projections)")
+        return {"code": "vasp", "path": None}            # vasprun path filled in from the sources
+    path = section.pop("spin", None)
+    if value is not True:
+        path = os.path.join(here, str(value))
+    if not path:
+        raise ConfigError(f"{label} spin = true needs an archive with the bands.x spin files, or give the energies "
+                          "file: spin = \"path/qe_spin\" (with qe_spin.1, .2, .3 next to it)")
+    for f in [path] + [path + s for s in (".1", ".2", ".3")]:
+        if not os.path.isfile(f):
+            raise ConfigError(f"{label} spin: file not found: {f}")
+    return {"code": "espresso", "path": path}
 
 
 # --------------------------------------------------------------------------------------------- helpers
+def _load_spin(conf, dft):
+    """The DFT spin texture of the configuration (skfitter.spin_texture), checked against the bands it belongs to."""
+    import numpy as np
+
+    from skfitter import spin_texture as S
+    sp = conf.get("spin")
+    if not sp:
+        return None
+    try:
+        st = S.read_qe(sp["path"]) if sp["code"] == "espresso" else S.read_vasp(sp["path"])
+        S.check_against(st, np.asarray(dft["E"]["up"], float) + float(dft["meta"]["efermi"]))
+    except S.SpinError as exc:
+        raise ConfigError(f"[dft] spin: {exc}") from exc
+    return st
+
+
 def _quiet(*_a, **_k):
     pass
 
@@ -341,6 +427,15 @@ def cmd_info(conf, args, log):
          f"NELECT = {m.get('nelect')}, SOC {'yes' if m.get('soc') else 'no'}, "
          f"magnetic {'yes' if m.get('magnetic') else ('non-collinear' if J.magnetic_possible(m) else 'no')}, "
          f"projections {'yes' if dft.get('P') else 'no'}")
+    for which, rec in (conf.get("archives") or {}).items():
+        _say(f"Archive   [{'dft' if which == 'dft' else 'dft.extra'}] {os.path.basename(rec['zip'])}: "
+             + ", ".join(f"{r} = {m}" for r, m in rec["members"].items()))
+    if conf.get("spin"):
+        from skfitter import spin_texture as S
+        sm = S.summary(_load_spin(conf, dft), m.get("efermi"))
+        _say(f"Spin      {sm['code']}: <sigma_x,y,z> of {sm['bands']} bands x {sm['kpoints']} k-points, "
+             f"{100 * sm['pairs_share']:.0f}% of the states in degenerate pairs, largest |<sigma>| within 1 eV of "
+             f"E_F {sm['max_norm_near_fermi']}" + (", per site" if sm["per_site"] else ""))
     f = _fitter(conf, log)
     d = J.describe_fitter(f)["info"]
     st = f.structure
