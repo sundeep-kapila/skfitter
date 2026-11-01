@@ -134,6 +134,16 @@ def load_config(path: str) -> dict:
         sources[DFT_KEYS[code][key]] = p
     if spin and spin["code"] == "vasp":
         spin["path"] = sources.get("vasprun")
+    notes = []
+    if code == "vasp" and sources.get("vasprun") and not sources.get("kpoints"):
+        from skfitter import dft_archive as A
+        os.makedirs(out_dir, exist_ok=True)
+        try:
+            sources["kpoints"] = A.kpoints_from_vasprun(sources["vasprun"], os.path.join(out_dir, "KPOINTS_rebuilt"))
+        except A.ArchiveError as exc:
+            raise ConfigError(f"[dft] kpoints is required ({exc})") from exc
+        notes.append("no KPOINTS given: the k-path was rebuilt from vasprun.xml (corner labels K1, K2, ...; "
+                     "give the run's KPOINTS for its labels)")
     need = ("qe_xml",) if code == "espresso" else ("vasprun", "kpoints")
     for role in need:
         if role not in sources:
@@ -174,7 +184,7 @@ def load_config(path: str) -> dict:
         props.append({**PROPERTY_DEFAULTS[kind], **p, "source": "sk", "type": kind})
     return {"path": os.path.abspath(path), "name": name, "output": out_dir, "code": code, "sources": sources,
             "cfg": model, "opts": opts, "start": start, "properties": props, "raw": raw, "spin": spin,
-            "archives": archives}
+            "archives": archives, "notes": notes}
 
 
 def _from_archive(section: dict, code: str, here: str, out_dir: str, spin: bool, label: str):
@@ -190,9 +200,9 @@ def _from_archive(section: dict, code: str, here: str, out_dir: str, spin: bool,
         if key not in roles:
             raise ConfigError(f"{label} unknown key {key!r} next to archive (member names: {', '.join(roles)})")
         explicit[roles[key]] = value
-    need = ("xml",) if code == "espresso" else ("vasprun", "kpoints")
+    need = ("xml",) if code == "espresso" else ("vasprun",)
     want = ("bands_in", "scf", "projwfc") if code == "espresso" and label == "[dft]" else \
-        (("bands_in", "projwfc") if code == "espresso" else ())
+        (("bands_in", "projwfc") if code == "espresso" else ("kpoints",))
     try:
         files = A.resolve(zpath, code, out_dir, need=need, want=want, spin=spin, explicit=explicit, label=label)
     except A.ArchiveError as exc:
@@ -427,6 +437,8 @@ def cmd_info(conf, args, log):
          f"NELECT = {m.get('nelect')}, SOC {'yes' if m.get('soc') else 'no'}, "
          f"magnetic {'yes' if m.get('magnetic') else ('non-collinear' if J.magnetic_possible(m) else 'no')}, "
          f"projections {'yes' if dft.get('P') else 'no'}")
+    for n in conf.get("notes") or []:
+        _say(f"Note      {n}")
     for which, rec in (conf.get("archives") or {}).items():
         _say(f"Archive   [{'dft' if which == 'dft' else 'dft.extra'}] {os.path.basename(rec['zip'])}: "
              + ", ".join(f"{r} = {m}" for r, m in rec["members"].items()))

@@ -204,3 +204,40 @@ def resolve(archive: str, code: str, cache_root: str, *, need=(), want=(), spin:
         raise ArchiveError(f"{label}: {zname} lacks " + "; ".join(what.get(r, r) for r in missing)
                            + f" (it holds: {tree.listing()})")
     return out
+
+
+def kpoints_from_vasprun(vasprun: str, out_path: str) -> str:
+    """A line-mode KPOINTS file for a band run whose own KPOINTS is not at hand, rebuilt from vasprun.xml: the number
+    of points per segment (<generation> divisions) and each segment's first and last k-point from the k-point list.
+    Γ is labelled; other corners get K1, K2, ... (the same point the same label). Returns out_path."""
+    import xml.etree.ElementTree as ET
+    div, kpts = None, []
+    for _, el in ET.iterparse(vasprun, events=("end",)):
+        if el.tag == "generation":
+            if (el.get("param") or "").lower() != "listgenerated":
+                raise ArchiveError(f"{os.path.basename(vasprun)} is not a line-mode band run (no KPOINTS can be "
+                                   "rebuilt): give its KPOINTS file")
+            d = el.find("i[@name='divisions']")
+            div = int(d.text) if d is not None else None
+        elif el.tag == "varray" and el.get("name") == "kpointlist":
+            kpts = [[float(x) for x in v.text.split()] for v in el.findall("v")]
+            break
+    if not div or not kpts or len(kpts) % div:
+        raise ArchiveError(f"{os.path.basename(vasprun)}: cannot rebuild the k-path ({len(kpts)} k-points, "
+                           f"{div} per segment): give its KPOINTS file")
+    labels = {}
+
+    def label(k):
+        key = tuple(round(c, 4) + 0.0 for c in k)
+        if all(abs(c) < 1e-6 for c in key):
+            return "Γ"
+        return labels.setdefault(key, f"K{len(labels) + 1}")
+    lines = ["KPOINTS rebuilt from vasprun.xml by SKFitter (corner labels are not the run's)", f"{div}", "Line-mode",
+             "Reciprocal"]
+    for s in range(len(kpts) // div):
+        for k in (kpts[s * div], kpts[s * div + div - 1]):
+            lines.append("  " + "  ".join(f"{c:12.8f}" for c in k) + f"  {label(k)}")
+        lines.append("")
+    with open(out_path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    return out_path

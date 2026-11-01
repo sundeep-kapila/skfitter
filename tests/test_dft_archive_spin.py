@@ -181,7 +181,7 @@ def test_missing_and_ambiguous_files(tmp_path):
     with pytest.raises(ConfigError, match="not a readable zip"):
         load_config(str(p))
     p.write_text(HBN.format(dft='archive = "a.zip"').replace('code = "espresso"', 'code = "vasp"'), encoding="utf-8")
-    with pytest.raises(ConfigError, match="lacks vasprun.xml; KPOINTS"):
+    with pytest.raises(ConfigError, match="lacks vasprun.xml"):
         load_config(str(p))
 
 
@@ -256,3 +256,27 @@ def test_vasp_projected_magnetisation():
     assert np.isnan(st["sz"][:, 3]).all()
     assert st["site"].shape == (nk, nb, ni, 3) and np.allclose(st["site"][0, 0, 1], [0.27, 0, 0.36])
     assert st["kpoint_units"] == "fractional"
+
+
+def test_kpoints_rebuilt_from_vasprun(tmp_path):
+    """A VASP band run without its KPOINTS: the line-mode path from vasprun.xml (points per segment, each segment's
+    first and last k-point; Γ labelled, other corners K1, K2, ...)."""
+    from skfitter import dft_archive as A
+    from skfitter.workflow import parse_kpoints_file
+    ks = [(0, 0, 0), (0.5, 0, 0), (0.5, 0, 0), (0.5, 0.5, 0)]
+    pts = []
+    for a, b in ((ks[0], ks[1]), (ks[2], ks[3])):
+        for t in np.linspace(0, 1, 4):
+            pts.append(np.array(a) + t * (np.array(b) - np.array(a)))
+    xml = ('<modeling><kpoints><generation param="listgenerated"><i name="divisions" type="int"> 4 </i></generation>'
+           '<varray name="kpointlist">' + "".join(f"<v> {p[0]} {p[1]} {p[2]} </v>" for p in pts)
+           + "</varray></kpoints></modeling>")
+    (tmp_path / "vasprun.xml").write_text(xml)
+    out = A.kpoints_from_vasprun(str(tmp_path / "vasprun.xml"), str(tmp_path / "KPOINTS"))
+    text = open(out).read()
+    assert "Line-mode" in text and text.count("Γ") == 1 and "K1" in text and "K2" in text
+    kp = parse_kpoints_file(out)
+    assert kp["npts"] == 4 and len(kp["segments"]) == 2
+    (tmp_path / "v2.xml").write_text(xml.replace("listgenerated", "Gamma"))
+    with pytest.raises(A.ArchiveError, match="not a line-mode"):
+        A.kpoints_from_vasprun(str(tmp_path / "v2.xml"), str(tmp_path / "K2"))

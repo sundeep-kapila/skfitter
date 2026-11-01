@@ -146,7 +146,9 @@ VASP `vasprun.xml` and `KPOINTS`. A zip inside the zip is searched too (PRAYOG's
 level wins over one inside. The required files (and the spin files with `spin = true`) must be there: otherwise the
 error names what is missing and what the zip holds. If two files fit one role, name one: `xml = "results/a_qe_bands.xml"`
 (keys next to `archive` are names inside the zip). The files are unpacked once into `<output>/.dft_archive/`, and
-`skfitter info` lists which members were used. `[dft.extra]` takes `archive` (and `spin`) the same way.
+`skfitter info` lists which members were used. `[dft.extra]` takes `archive` (and `spin`) the same way. A VASP band
+run without its `KPOINTS` (as a file or in the zip) gets its line-mode path rebuilt from `vasprun.xml` (points per
+segment and each segment's ends; Γ is labelled, other corners K1, K2, ...).
 
 **Spin texture.** `skfitter info` reads it, checks it against the bands run (same k-points, same energies: bands.x
 must run on the bands run with `lsym = .false.` and `no_overlap = .true.`) and reports its size, the share of states in
