@@ -3404,6 +3404,163 @@ class SKFitter:
         self._extra_gap_w = None
         return self.extra
 
+    # ---- the DFT spin texture as a fit target (spin_weight) and a check (spin_error_report) ----
+    def set_spin_targets(self, spin: dict, which: str = "path"):
+        """
+        The DFT spin texture <sigma_x,y,z> of every state (skfitter.spin_texture: 'sx', 'sy', 'sz' and 'pairs', each
+        (nk, n_bands) over all DFT bands in ascending order) for the path k-points (which='path', the same k-points as
+        the bands) or for the [dft.extra] k-points (which='extra', all of them in the order given to
+        set_extra_kpoints; split like the bands into fitted and held-out points). States in degenerate pairs (where
+        the spin of one state is not defined) are never compared. Used by fit(spin_weight=...) and
+        spin_error_report().
+        """
+        S = np.stack([np.asarray(spin["sx"], float), np.asarray(spin["sy"], float), np.asarray(spin["sz"], float)],
+                     axis=-1)
+        P = np.asarray(spin.get("pairs", np.zeros(S.shape[:2], bool)), bool)
+        if not self.target_indices or S.shape[1] <= max(self.target_indices):
+            raise ValueError(f"The spin texture has {S.shape[1]} bands, fewer than the fitted window needs.")
+        S, P = S[:, self.target_indices], P[:, self.target_indices]
+        store = getattr(self, "spin_targets", None) or {}
+        if which == "path":
+            if S.shape[0] != len(self.kpoints):
+                raise ValueError(f"The spin texture has {S.shape[0]} k-points, the bands {len(self.kpoints)}.")
+            store["path"] = {"S": S, "pairs": P}
+        elif which == "extra":
+            ex = getattr(self, "extra", None)
+            if not ex:
+                raise ValueError("Set the extra k-points (set_extra_kpoints) before their spin texture.")
+            n = len(ex["k_fit"]) + len(ex["k_test"])
+            if S.shape[0] != n:
+                raise ValueError(f"The extra spin texture has {S.shape[0]} k-points, the extra bands {n}.")
+            test = np.zeros(n, bool)
+            test[ex["test_index"]] = True
+            store["extra_fit"] = {"S": S[~test], "pairs": P[~test]}
+            store["extra_test"] = {"S": S[test], "pairs": P[test]}
+        else:
+            raise ValueError("which is 'path' or 'extra'")
+        self.spin_targets = store
+        return store
+
+    SPIN_DEGENERATE = 2e-3      # eV: a model state this close to a neighbour has no defined spin (smooth cut-off)
+
+    def _model_spins(self, params, phase):
+        """(all eigenvalues (nk, D), <sigma_x,y,z> (nk, n_target, 3) of the target bands) at the phases `phase`. The
+        spin operator of a non-orthogonal model is sigma (x) S0 in its own basis (S is the same for both spins), so
+        <sigma> = c^+ (sigma (x) S0) c with the generalised eigenvectors c (c^+ S c = 1)."""
+        fm = self._fast
+        N, D = fm["N"], fm["D"]
+        if D != 2 * N:
+            raise ValueError("A spin texture needs a spinful model (spin-orbit coupling or non-collinear magnetism).")
+        H, S = self._fast_H_S(params, phase, self.non_orthogonal)
+        if S is not None:
+            L = np.linalg.cholesky(S)
+            Y = np.linalg.solve(L, H)
+            Ht = np.linalg.solve(L, Y.conj().transpose(0, 2, 1))
+            w, y = np.linalg.eigh(0.5 * (Ht + Ht.conj().transpose(0, 2, 1)))
+            c = np.linalg.solve(L.conj().transpose(0, 2, 1), y)
+            M = S[:, :N, :N]
+        else:
+            w, c = np.linalg.eigh(H)
+            M = None
+        c = c[:, :, self.target_tb_band_indices]
+        up, dn = c[:, :N, :], c[:, N:, :]
+        Mup = up if M is None else M @ up
+        Mdn = dn if M is None else M @ dn
+        x = np.einsum("kin,kin->kn", up.conj(), Mdn)
+        sz = np.einsum("kin,kin->kn", up.conj(), Mup).real - np.einsum("kin,kin->kn", dn.conj(), Mdn).real
+        return w, np.stack([2.0 * x.real, 2.0 * x.imag, sz], axis=-1)
+
+    def _spin_degenerate_factor(self, w):
+        """(nk, n_target): 0 for a target state degenerate with a neighbouring band, rising smoothly to 1."""
+        idx = np.asarray(self.target_tb_band_indices)
+        gap = np.full((w.shape[0], len(idx)), np.inf)
+        lo, hi = idx - 1, idx + 1
+        ok = lo >= 0
+        gap[:, ok] = np.minimum(gap[:, ok], w[:, idx[ok]] - w[:, lo[ok]])
+        ok = hi < w.shape[1]
+        gap[:, ok] = np.minimum(gap[:, ok], w[:, hi[ok]] - w[:, idx[ok]])
+        return 1.0 - np.exp(-(gap / self.SPIN_DEGENERATE) ** 2)
+
+    def _spin_mask(self, dft, pairs, window):
+        """The DFT states compared: within `window` eV of E_F, not in a degenerate pair, with a defined spin."""
+        D = np.nan_to_num(np.asarray(dft, float), nan=1e3)
+        return (np.abs(D) < window) & ~pairs
+
+    def _spin_parts(self):
+        """[(name, phase, target spins, mask)] of the spin data that enter the fit (path: active k-points)."""
+        st = getattr(self, "spin_targets", None) or {}
+        win = float(getattr(self, "spin_window", 0.5))
+        out = []
+        if "path" in st:
+            act = self._get_active()
+            T = st["path"]
+            out.append(("path", act["phase"], T["S"][act["idx"]],
+                        self._spin_mask(act["dft"], T["pairs"][act["idx"]], win)))
+        ex = getattr(self, "extra", None)
+        if "extra_fit" in st and ex and len(ex["k_fit"]) and ex["weight"] > 0:
+            if "fit" not in self._extra_phase:
+                fm = self._prepare_fast_model()
+                self._extra_phase["fit"] = np.exp(1j * (ex["k_fit"] @ fm["d_vec"].T))
+            T = st["extra_fit"]
+            out.append(("extra", self._extra_phase["fit"], T["S"], self._spin_mask(ex["dft_fit"], T["pairs"], win)))
+        return out
+
+    def _spin_n_residuals(self):
+        if getattr(self, "_spin_w", None) is None:
+            return 0
+        return int(sum(3 * m.size for _, _, _, m in self._spin_parts()))
+
+    def _spin_residuals(self, params):
+        """spin_scale sqrt(spin_weight) (sigma_TB - sigma_DFT), three per compared state (zeros elsewhere)."""
+        w0 = getattr(self, "_spin_w", None)
+        if w0 is None:
+            return None
+        r = []
+        for name, phase, T, m in self._spin_parts():
+            w, sm = self._model_spins(params, phase)
+            f = m * self._spin_degenerate_factor(w)
+            if name == "extra":
+                f = f * np.sqrt(getattr(self, "extra", {}).get("weight", 1.0))
+            r.append((w0 * f[..., None] * (sm - np.nan_to_num(T))).ravel())
+        return np.concatenate(r) if r else None
+
+    def spin_error_report(self, params=None, window=0.5, min_norm=0.3):
+        """
+        The model's spin against the DFT spin texture, for the states within `window` eV of E_F that are not in a
+        degenerate pair (in DFT or in the model): {'path' / 'extra_fit' / 'extra_test': {'n_states', 'median_dev'
+        (median |sigma_TB - sigma_DFT|), 'rms_dev', 'aligned' (share of the states with |sigma_DFT| > min_norm
+        whose model spin points within 90 degrees of the DFT spin), 'median_cos'}}. {} without spin data.
+        """
+        st = getattr(self, "spin_targets", None) or {}
+        if not st:
+            return {}
+        params = self.opt_params if params is None else params
+        fm = self._prepare_fast_model()
+        ex = getattr(self, "extra", None)
+        parts = []
+        if "path" in st:
+            parts.append(("path", fm["phase_full"], st["path"], np.asarray(self.target_dft_bands)))
+        if ex:
+            for key, which in (("extra_fit", "fit"), ("extra_test", "test")):
+                if key in st and len(ex[f"k_{which}"]):
+                    parts.append((key, np.exp(1j * (ex[f"k_{which}"] @ fm["d_vec"].T)), st[key], ex[f"dft_{which}"]))
+        out = {}
+        for name, phase, T, dft in parts:
+            w, sm = self._model_spins(params, phase)
+            m = self._spin_mask(dft, T["pairs"], window) & (self._spin_degenerate_factor(w) > 0.5)
+            a, b = sm[m], np.nan_to_num(T["S"])[m]
+            if not len(a):
+                continue
+            dev = np.linalg.norm(a - b, axis=-1)
+            nb = np.linalg.norm(b, axis=-1)
+            cos = np.sum(a * b, axis=-1) / np.maximum(np.linalg.norm(a, axis=-1) * nb, 1e-12)
+            big = nb > min_norm
+            out[name] = {"n_states": int(m.sum()), "median_dev": float(np.median(dev)),
+                         "rms_dev": float(np.sqrt(np.mean(dev ** 2))),
+                         "aligned": float(np.mean(cos[big] > 0)) if big.any() else float("nan"),
+                         "median_cos": float(np.median(cos[big])) if big.any() else float("nan")}
+        return out
+
     def _extra_bands(self, params, which="fit"):
         """TB bands of the fitted window at the extra k-points ('fit' or 'test')."""
         ex = self.extra
@@ -3506,6 +3663,9 @@ class SKFitter:
             x = self._extra_residuals(self._param_vec_to_dict(param_vec))
             if x is not None:
                 total_loss += float(np.sum(x ** 2))
+            sp = self._spin_residuals(self._param_vec_to_dict(param_vec))
+            if sp is not None:
+                total_loss += float(np.sum(sp ** 2))
             return total_loss if np.isfinite(total_loss) else 1e9
         except Exception:
             return 1e9
@@ -3522,6 +3682,9 @@ class SKFitter:
             x = self._extra_residuals(self._param_vec_to_dict(param_vec))
             if x is not None:
                 r = np.concatenate([r, x])
+            sp = self._spin_residuals(self._param_vec_to_dict(param_vec))
+            if sp is not None:
+                r = np.concatenate([r, sp])
             if self.non_orthogonal and float(getattr(self, "overlap_floor", 0.0) or 0.0) > 0:
                 r = np.concatenate([r, self._overlap_penalty(self._param_vec_to_dict(param_vec))])
             if not np.all(np.isfinite(r)):
@@ -3534,6 +3697,7 @@ class SKFitter:
             if getattr(self, "_gap_w", None) is not None:
                 n += nk * (len(self.target_tb_band_indices) - 1)
             n += self._extra_n_residuals()
+            n += self._spin_n_residuals()
             if self.non_orthogonal and float(getattr(self, "overlap_floor", 0.0) or 0.0) > 0:
                 n += nk
             return np.full(n, 1e3)
@@ -3579,7 +3743,7 @@ class SKFitter:
             add_weight_at_symmetry_points=False, add_weight_at_fermi_bands=False,
             symmetry_weight=10.0, symmetry_width=2, fermi_weight=10.0, fermi_window=0.5, workers=None,
             tolerance=None, overlap_floor=None, gap_weight=0.0, gap_scale=0.05, gap_min=0.005, gap_max=0.5,
-            gap_window=0.5):
+            gap_window=0.5, spin_weight=0.0, spin_window=0.5, spin_scale=0.1):
         """
         Fit the Slater-Koster parameters to the DFT bands.
 
@@ -3610,6 +3774,11 @@ class SKFitter:
                       (dE_TB - dE_DFT) for every pair with gap_min <= dE_DFT <= gap_max. The Berry curvature goes as
                       1/dE^2, so these residuals fit the small spin-orbit and exchange gaps near E_F that control the
                       anomalous and spin Hall conductivities. 0 (the default): off, as before.
+        spin_weight > 0 adds the DFT spin texture (set_spin_targets): spin_scale sqrt(spin_weight) (sigma_TB -
+                      sigma_DFT) for the x, y, z components of every state within spin_window eV of E_F that is not
+                      in a degenerate pair (in DFT, or in the model: a smooth cut-off below ~2 meV), on the path and
+                      the fitted extra k-points. spin_scale (eV) makes a unit spin difference count like that band
+                      error: spin_weight 1 with 0.1 eV weighs a fully wrong spin like a 100 meV error.
         The reported RMSE values are always the plain (unweighted) errors; fit_error_report() gives them
         separately for all bands, at the symmetry points and near E_F. Note that fit_or_load() re-uses saved
         parameters unless force_refit=True.
@@ -3638,6 +3807,16 @@ class SKFitter:
             if self._gap_w is not None:
                 print(f"[INFO] Gap-weighted fit: {int((self._gap_w > 0).sum())} neighbouring-band gaps "
                       f"({gap_min:g}-{gap_max:g} eV, within ~{gap_window:g} eV of E_F) fitted with weight {gap_weight:g}.")
+        self._spin_w = None
+        self.spin_window = float(spin_window)
+        if spin_weight and float(spin_weight) > 0:
+            if not getattr(self, "spin_targets", None):
+                raise ValueError("spin_weight needs the DFT spin texture ([dft] spin / set_spin_targets).")
+            self._prepare_fast_model()
+            self._spin_w = float(spin_scale) * np.sqrt(float(spin_weight))
+            n = {name: int(m.sum()) for name, _, _, m in self._spin_parts()}
+            print(f"[INFO] Spin-texture fit: {', '.join(f'{v} states ({k})' for k, v in n.items())} within "
+                  f"{spin_window:g} eV of E_F, weight {spin_weight:g} (scale {spin_scale:g} eV).")
         if method not in ("de", "ls"):
             raise ValueError("method must be 'de' or 'ls'")
         if fit_eta is not None: self.fit_eta = fit_eta

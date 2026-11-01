@@ -1034,7 +1034,33 @@ def build_fitter(cfg: dict, project_dir: str):
         fitter.apply_scissor(float(cfg["scissor"]))       # cfg['scissor']: shift the DFT conduction bands (eV)
     if cfg.get("extra_data"):
         attach_extra_data(fitter, cfg["extra_data"])
+    attach_spin_data(fitter, cfg)
     return fitter
+
+
+def attach_spin_data(fitter, cfg: dict):
+    """The DFT spin texture of [dft] spin and [dft.extra] spin (skfitter.spin_texture), checked against the bands
+    they belong to and given to the fitter (SKFitter.set_spin_targets)."""
+    from skfitter import spin_texture as S
+
+    def read(src):
+        return S.read_qe(src["path"]) if src["code"] == "espresso" else S.read_vasp(src["path"])
+    ef = float(fitter.efermi)
+    if cfg.get("spin_data"):
+        st = read(cfg["spin_data"])
+        S.check_against(st, np.asarray(fitter._all_dft_energies, float) + ef)
+        fitter.set_spin_targets(st, "path")
+        print(f"[INFO] [dft] spin: {st['sx'].shape[1]} bands x {st['sx'].shape[0]} k-points, "
+              f"{100 * st['pairs'].mean():.0f}% of the states in degenerate pairs.")
+    ed = cfg.get("extra_data") or {}
+    if ed.get("spin") and getattr(fitter, "extra", None):
+        st = S.read_qe(ed["spin"])
+        ex = fitter.extra
+        n = len(ex["k_fit"]) + len(ex["k_test"])
+        if st["sx"].shape[0] != n:
+            raise ValueError(f"[dft.extra] spin: {st['sx'].shape[0]} k-points, the extra bands {n}")
+        fitter.set_spin_targets(st, "extra")
+        print(f"[INFO] [dft.extra] spin: {st['sx'].shape[1]} bands x {n} k-points.")
 
 
 def attach_extra_data(fitter, ed: dict):
@@ -1846,6 +1872,7 @@ DEFAULT_FIT_OPTS = {
     "add_weight_at_symmetry_points": False, "symmetry_weight": 10.0, "symmetry_width": 2,
     "add_weight_at_fermi_bands": False, "fermi_weight": 10.0, "fermi_window": 0.5,
     "gap_weight": 0.0, "gap_scale": 0.05, "gap_min": 0.005, "gap_max": 0.5, "gap_window": 0.5,
+    "spin_weight": 0.0, "spin_window": 0.5, "spin_scale": 0.1,
 }
 
 
@@ -1868,6 +1895,8 @@ def fit_kwargs(cfg, opts, initial, bounds, keys) -> dict:
         gap_weight=float(o.get("gap_weight") or 0.0), gap_scale=float(o.get("gap_scale") or 0.05),
         gap_min=float(o.get("gap_min") if o.get("gap_min") not in (None, "") else 0.005),
         gap_max=float(o.get("gap_max") or 0.5), gap_window=float(o.get("gap_window") or 0.5),
+        spin_weight=float(o.get("spin_weight") or 0.0), spin_window=float(o.get("spin_window") or 0.5),
+        spin_scale=float(o.get("spin_scale") or 0.1),
     )
     return kw
 

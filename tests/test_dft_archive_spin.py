@@ -280,3 +280,23 @@ def test_kpoints_rebuilt_from_vasprun(tmp_path):
     (tmp_path / "v2.xml").write_text(xml.replace("listgenerated", "Gamma"))
     with pytest.raises(A.ArchiveError, match="not a line-mode"):
         A.kpoints_from_vasprun(str(tmp_path / "v2.xml"), str(tmp_path / "K2"))
+
+
+def test_spin_fit_keys_and_attach(tmp_path):
+    """[fit] spin_weight / spin_window reach the fit options; [dft] spin is attached to the fitter (checked against
+    the bands) by build_fitter."""
+    from skfitter import cli
+    for n, b in fake_spin("iron-soc-qe").items():
+        (tmp_path / n).write_bytes(b)
+    d = _paths.example_dir("iron-soc-qe").replace("\\", "/")
+    p = tmp_path / "c.toml"
+    p.write_text(FE.format(dft=f'xml = "{d}/qe_bands.xml"\nbands_in = "{d}/qe_bands.in"\nscf = "{d}/qe_scf.out"\n'
+                               f'spin = "qe_spin"') + "\n[fit]\nspin_weight = 5\nspin_window = 0.3\n", encoding="utf-8")
+    c = cli.load_config(str(p))
+    assert c["opts"]["spin_weight"] == 5 and c["opts"]["spin_window"] == 0.3
+    assert c["cfg"]["spin_data"]["path"].endswith("qe_spin")
+    cli._project(c, lambda *a: None)
+    f = cli._fitter(c, lambda *a: None)
+    assert "path" in f.spin_targets and f.spin_targets["path"]["S"].shape[1] == len(f.target_indices)
+    rep = f.spin_error_report(params={k: 0.1 for k in f._get_param_keys()})
+    assert "path" in rep

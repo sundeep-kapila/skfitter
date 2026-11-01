@@ -46,7 +46,8 @@ FIT_KEYS = {"method": "method", "starts": "n_starts", "seed": "seed", "workers":
             "fermi_weight": "fermi_weight", "fermi_window": "fermi_window",
             "symmetry_weight": "symmetry_weight", "symmetry_width": "symmetry_width",
             "gap_weight": "gap_weight", "gap_scale": "gap_scale", "gap_min": "gap_min", "gap_max": "gap_max",
-            "gap_window": "gap_window"}
+            "gap_window": "gap_window", "spin_weight": "spin_weight", "spin_window": "spin_window",
+            "spin_scale": "spin_scale"}
 # [dft] keys -> project file roles
 DFT_KEYS = {"espresso": {"xml": "qe_xml", "bands_in": "qe_bands_in", "scf": "qe_scf", "projwfc": "qe_projwfc"},
             "vasp": {"vasprun": "vasprun", "kpoints": "kpoints"}}
@@ -156,6 +157,8 @@ def load_config(path: str) -> dict:
         model[MODEL_KEYS[key]] = value
     if extra_data:
         model["extra_data"] = extra_data
+    if spin:
+        model["spin_data"] = dict(spin)
     if "orbital_config" not in model:
         raise ConfigError("[model] orbitals is required, e.g. orbitals = { Mo = [\"d\"], S = [\"p\"] }")
     if model["hopping_mode"] not in ("decay", "shell"):
@@ -406,6 +409,13 @@ def _report(conf, fitter, r, wall):
         if xr:
             out["extra_kpoints"] = {w: {k: (round(v, 3) if isinstance(v, float) else v) for k, v in d.items()}
                                     for w, d in xr.items()}
+    except Exception:  # noqa: BLE001
+        pass
+    try:                                            # the DFT spin texture ([dft] spin, [dft.extra] spin)
+        sr = fitter.spin_error_report()
+        if sr:
+            out["spin_texture"] = {w: {k: (round(v, 3) if isinstance(v, float) else v) for k, v in d.items()}
+                                   for w, d in sr.items()}
     except Exception:  # noqa: BLE001
         pass
     if fitter.non_orthogonal:
@@ -747,6 +757,10 @@ def cmd_fit(conf, args, log):
         _say(f"Off-path k-points, {'fitted' if w == 'fit' else 'held out'} ({d['n_k']}): RMSE {d['rmse_meV']:.1f} meV "
              f"({d['near_fermi_meV']:.1f} meV within 1 eV of E_F), gaps near E_F {d['gap_rms_meV']:.1f} meV, "
              f"median relative {100 * d['gap_median_relative']:.0f}%")
+    for w, d in (out.get("spin_texture") or {}).items():
+        _say(f"Spin texture, {dict(path='path', extra_fit='off-path fitted', extra_test='off-path held out')[w]} "
+             f"({d['n_states']} states within 0.5 eV of E_F): median |sigma_TB - sigma_DFT| {d['median_dev']:.2f}, "
+             f"{100 * d['aligned']:.0f}% within 90 degrees of the DFT spin")
     ov = out.get("overlap_min_eig")
     if ov:
         floor = float(getattr(fitter, "overlap_floor", 0.0) or 0.0)
