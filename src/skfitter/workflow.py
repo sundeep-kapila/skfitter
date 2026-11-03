@@ -1059,6 +1059,15 @@ def attach_spin_data(fitter, cfg: dict):
         n = len(ex["k_fit"]) + len(ex["k_test"])
         if st["sx"].shape[0] != n:
             raise ValueError(f"[dft.extra] spin: {st['sx'].shape[0]} k-points, the extra bands {n}")
+        E = np.zeros((n, ex["dft_fit"].shape[1]))             # the extra bands in their original order (fitted window)
+        test = np.zeros(n, bool)
+        test[ex["test_index"]] = True
+        E[~test], E[test] = ex["dft_fit"], ex["dft_test"]
+        sub = dict(st, energies=st["energies"][:, fitter.target_indices])
+        try:
+            S.check_against(sub, E + ef)
+        except S.SpinError as exc:
+            raise ValueError(f"[dft.extra] spin: {exc}") from exc
         fitter.set_spin_targets(st, "extra")
         print(f"[INFO] [dft.extra] spin: {st['sx'].shape[1]} bands x {n} k-points.")
 

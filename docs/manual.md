@@ -145,7 +145,7 @@ the same with a run's seed in front (`<seed>_qe_bands.xml`, as in PRAYOG's downl
 VASP `vasprun.xml` and `KPOINTS`. A zip inside the zip is searched too (PRAYOG's `<seed>_qe_run.zip`); a file at the top
 level wins over one inside. The required files (and the spin files with `spin = true`) must be there: otherwise the
 error names what is missing and what the zip holds. If two files fit one role, name one: `xml = "results/a_qe_bands.xml"`
-(keys next to `archive` are names inside the zip). The files are unpacked once into `<output>/.dft_archive/`, and
+(keys next to `archive` are names inside the zip; `spin = "inner.zip/qe_spin"` names the bands.x energies file the same way). A PRAYOG download of a run started "From this SCF" in the same project holds both runs under one prefix (the second run's files with a hash in front, e.g. `results/dc3290_<seed>_qe_bands.xml`, and two inner run zips): name that run's members. The files are unpacked once into `<output>/.dft_archive/`, and
 `skfitter info` lists which members were used. `[dft.extra]` takes `archive` (and `spin`) the same way. A VASP band
 run without its `KPOINTS` (as a file or in the zip) gets its line-mode path rebuilt from `vasprun.xml` (points per
 segment and each segment's ends; Γ is labelled, other corners K1, K2, ...).

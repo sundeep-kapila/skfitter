@@ -152,6 +152,36 @@ def test_prayog_download_with_inner_run_zip_and_spin(tmp_path):
     assert "espresso" in line and "degenerate pairs" in line
 
 
+def test_two_runs_in_one_download_named_members(tmp_path):
+    """A PRAYOG download of a run made "From this SCF" holds both runs under one prefix: the second run's files carry
+    a hash in front (dc3290_<seed>_qe_bands.xml) and both inner run zips hold a qe_spin. SKFitter refuses to guess;
+    naming the members (xml = ..., spin = "inner.zip/qe_spin") picks the run."""
+    from skfitter.cli import ConfigError, load_config
+    inner = {"qe_bands.xml": ex("iron-soc-qe", "qe_bands.xml"), **fake_spin("iron-soc-qe")}
+    files = {f"results/fe_{n}": ex("iron-soc-qe", n) for n in ("qe_bands.xml", "qe_bands.in", "qe_scf.out")}
+    files.update({f"results/dc3290_fe_{n}": ex("iron-soc-qe", n) for n in ("qe_bands.xml", "qe_bands.in", "qe_scf.out")})
+    files["results/fe_qe_run.zip"] = inner
+    files["results/49c372_fe_qe_run.zip"] = dict(inner)
+    write_zip(tmp_path / "Two.zip", files)
+    p = tmp_path / "c.toml"
+    p.write_text(FE.format(dft='archive = "Two.zip"\nspin = true'), encoding="utf-8")
+    with pytest.raises(ConfigError, match="more than one candidate for xml"):
+        load_config(str(p))
+    p.write_text(FE.format(dft='archive = "Two.zip"\nxml = "results/dc3290_fe_qe_bands.xml"\n'
+                               'bands_in = "results/dc3290_fe_qe_bands.in"\nscf = "results/dc3290_fe_qe_scf.out"\n'
+                               'spin = true'), encoding="utf-8")
+    with pytest.raises(ConfigError, match="spin"):
+        load_config(str(p))                                     # two qe_spin: still ambiguous
+    p.write_text(FE.format(dft='archive = "Two.zip"\nxml = "results/dc3290_fe_qe_bands.xml"\n'
+                               'bands_in = "results/dc3290_fe_qe_bands.in"\nscf = "results/dc3290_fe_qe_scf.out"\n'
+                               'spin = "results/49c372_fe_qe_run.zip/qe_spin"'), encoding="utf-8")
+    c = load_config(str(p))
+    mem = c["archives"]["dft"]["members"]
+    assert mem["xml"] == "results/dc3290_fe_qe_bands.xml"
+    assert mem["spin"] == "results/49c372_fe_qe_run.zip/qe_spin"
+    assert c["spin"]["code"] == "espresso" and os.path.isfile(c["spin"]["path"] + ".1")
+
+
 def test_missing_and_ambiguous_files(tmp_path):
     from skfitter.cli import ConfigError, load_config
     p = tmp_path / "c.toml"

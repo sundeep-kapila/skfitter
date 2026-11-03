@@ -87,8 +87,12 @@ def load_config(path: str) -> dict:
     archives = {}
     spin_opt = dft.pop("spin", None)               # the DFT spin texture (QE bands.x lsigma files / VASP projections)
     if dft.get("archive"):                         # one zip with the run's files, found by their role
-        dft, archives["dft"] = _from_archive(dft, code, here, out_dir, spin_opt is True and code == "espresso",
-                                             "[dft]")
+        member = spin_opt if isinstance(spin_opt, str) else None    # spin = "member" names the bands.x file in the zip
+        dft, archives["dft"] = _from_archive(dft, code, here, out_dir,
+                                             (spin_opt is True or member is not None) and code == "espresso",
+                                             "[dft]", spin_member=member)
+        if member is not None:
+            spin_opt = True
     spin = _spin_source(spin_opt, code, dft, here, "[dft]")
     extra_data = None
     if extra is not None:
@@ -102,9 +106,12 @@ def load_config(path: str) -> dict:
                               "archive, spin, weight, holdout, seed)")
         extra_spin = extra.pop("spin", None)
         if extra.get("archive"):
+            member = extra_spin if isinstance(extra_spin, str) else None
             files, archives["extra"] = _from_archive(
                 {k: v for k, v in extra.items() if k in ("archive", "xml", "bands_in", "projwfc")}, "espresso", here,
-                out_dir, extra_spin is True, "[dft.extra]")
+                out_dir, extra_spin is True or member is not None, "[dft.extra]", spin_member=member)
+            if member is not None:
+                extra_spin = True
             extra.update(files)
             extra.pop("archive", None)
         if "xml" not in extra:
@@ -190,9 +197,11 @@ def load_config(path: str) -> dict:
             "archives": archives, "notes": notes}
 
 
-def _from_archive(section: dict, code: str, here: str, out_dir: str, spin: bool, label: str):
+def _from_archive(section: dict, code: str, here: str, out_dir: str, spin: bool, label: str,
+                  spin_member: str = None):
     """The keys of a [dft] / [dft.extra] section that names an archive, with the files taken from the zip (absolute
-    paths) in place of member names; and {role: member} for the record. Keys given next to `archive` name members."""
+    paths) in place of member names; and {role: member} for the record. Keys given next to `archive` name members;
+    spin_member (spin = "member" in the section) names the bands.x energies file, e.g. "inner_run.zip/qe_spin"."""
     from skfitter import dft_archive as A
     section = dict(section)
     zpath = os.path.join(here, str(section.pop("archive")))
@@ -203,6 +212,8 @@ def _from_archive(section: dict, code: str, here: str, out_dir: str, spin: bool,
         if key not in roles:
             raise ConfigError(f"{label} unknown key {key!r} next to archive (member names: {', '.join(roles)})")
         explicit[roles[key]] = value
+    if spin_member:
+        explicit["spin"] = spin_member
     need = ("xml",) if code == "espresso" else ("vasprun",)
     want = ("bands_in", "scf", "projwfc") if code == "espresso" and label == "[dft]" else \
         (("bands_in", "projwfc") if code == "espresso" else ("kpoints",))
