@@ -11,17 +11,24 @@ zone, so the checks look there:
   M2  gaps near E_F: errors of the gaps between neighbouring bands (5-500 meV, pair centre within ``window`` of E_F),
       RMS and median relative error, and the model/DFT ratio of the small gaps (5-50 meV), which dominate the
       Berry curvature (~1/gap^2);
-  M3  orbital character near E_F: for every state within ``window`` of E_F, its weights on the model's orbital
+  M3  orbital character near E_F: for every state within the energy window, its weights on the model's orbital
       families (element, l) from the model's (Löwdin) eigenvector and from the DFT projections (projwfc.x / PROCAR,
       normalised to the same channels; families without a projection state in the DFT are left out of the comparison and
       the model's weight on them is reported), compared by the total-variation distance 0.5 Σ|w_TB - w_DFT| (0: same
-      character, 1: none in common); median, 90th percentile and the channels that are off on average;
+      character, 1: none in common); graded on the median and on the 90th percentile (the tail: a few states of
+      wrong character can carry the whole Berry curvature, e.g. the K-valley valence tops of MoS2), with the channels
+      that are off on average and the worst states;
   M4  basis completeness near E_F: the DFT weight on projected orbital families the model lacks (graded), and
       the weight on no projected orbital at all (reported: it may be a family the model has but the pseudopotential
       cannot project, such as Mn 4p, or one the model lacks);
   M7  conditioning of a non-orthogonal model: smallest eigenvalue of S(k) on the path and on random k-points, and
       the range of the Löwdin-orthogonalised H (largest coupling beyond the SK neighbour range), which is what a
       Berry-phase calculation actually uses.
+
+Energy window: ``window`` (eV) around E_F for a metal; for a model with a gap at E_F in the path DFT bands (an
+insulator, E_F mid-gap) from ``window`` below the valence-band top to ``window`` above the conduction-band bottom, so
+that the band-edge states, where the response of a doped or gated insulator lives, are in it.
+M2 grades only with at least MIN_GAP_PAIRS gaps (its small-gap ratio with MIN_SMALL_GAPS), else it reports them.
 
 Each metric gets a verdict (green / amber / red) from the thresholds in THRESHOLDS; the overall verdict is the
 worst of M1, M2 and M3 (M4 and M7 are flagged when not green). Calibration (path data, window 0.5 eV): the Fe and Pt
@@ -43,6 +50,7 @@ THRESHOLDS = {
     "M2_median_relative": (0.15, 0.30),  # median |gap error| / gap near E_F
     "M2_small_gap_log_ratio": (np.log(1.5), np.log(2.0)),   # |log(model/DFT)| of the 5-50 meV gaps (median)
     "M3_median_tvd": (0.10, 0.20),       # median total-variation distance of the orbital character
+    "M3_p90_tvd": (0.20, 0.30),          # its 90th percentile (Fe/Pt <= 0.18; MoS2 path 0.23; Mn3Ir 0.36-0.40)
     "M4_missing": (0.03, 0.08),          # mean DFT weight the model cannot carry (states within the window)
     "M7_tail_meV": (10.0, 50.0),         # largest Löwdin coupling beyond the SK range
 }
@@ -60,6 +68,27 @@ def _grade(value, key):
 def _worst(*grades):
     gs = [g for g in grades if g in ("green", "amber", "red")]
     return max(gs, key=ORDER.get) if gs else "n/a"
+
+
+GAP_MIN = 0.05            # eV: a gap at E_F at least this wide makes the window relative to the band edges
+
+
+def energy_window(Edft, window):
+    """(lo, hi, reference): window around E_F = 0, or from the band edges when the DFT bands have a gap at E_F."""
+    E = np.asarray(Edft, float)
+    E = E[np.isfinite(E)]
+    below, above = E[E <= 0.0], E[E > 0.0]
+    if below.size and above.size and above.min() - below.max() >= GAP_MIN:
+        vbm, cbm = float(below.max()), float(above.min())
+        return vbm - window, cbm + window, f"band edges (gap {cbm - vbm:.3f} eV at E_F: VBM {vbm:+.3f}, CBM {cbm:+.3f} eV)"
+    return -float(window), float(window), "E_F"
+
+
+def _in(E, win):
+    """States inside the window: (lo, hi), or a number w for -w ... w around E_F."""
+    lo, hi = (-float(win), float(win)) if np.isscalar(win) else (win[0], win[1])
+    E = np.nan_to_num(np.asarray(E, float), nan=1e3)
+    return (E > lo) & (E < hi)
 
 
 # ------------------------------------------------------------------------------------------------ helpers
@@ -158,7 +187,7 @@ DOUBLET_DFT = 0.010        # ... and a DFT gap below this is then taken as the s
 def _gap_stats(Etb, Edft, window, gmin=0.005, gmax=0.5, small=0.05):
     dD, dT = np.diff(Edft, axis=1), np.diff(Etb, axis=1)
     mid = 0.5 * (Edft[:, 1:] + Edft[:, :-1])
-    sel = np.isfinite(dD) & (dD >= gmin) & (dD <= gmax) & (np.abs(np.nan_to_num(mid, nan=1e3)) < window)
+    sel = np.isfinite(dD) & (dD >= gmin) & (dD <= gmax) & _in(mid, window)
     doublet = sel & (dT < DOUBLET_TB) & (dD < DOUBLET_DFT)
     sel = sel & ~doublet
     if not sel.any():
@@ -175,11 +204,13 @@ def _gap_stats(Etb, Edft, window, gmin=0.005, gmax=0.5, small=0.05):
 
 
 def _rms_near(Etb, Edft, window):
-    m = np.abs(np.nan_to_num(Edft, nan=1e3)) < window
+    m = _in(Edft, window)
     return 1e3 * float(np.sqrt(np.mean((Etb - Edft)[m] ** 2))) if m.any() else float("nan")
 
 
 MIN_SMALL_GAPS = 10       # M2 grades the small-gap ratio only with at least this many 5-50 meV gaps
+MIN_GAP_PAIRS = 10        # ... and the median gap error only with at least this many gaps (MoS2 at +-0.5 eV of a
+#                           mid-gap E_F: one gap, which made M2 red)
 MIN_PROJECTED = 0.5        # M3 uses states with at least this DFT weight on the model's orbitals (the rest: M4)
 
 
@@ -191,7 +222,7 @@ def _character_stats(Ctb, Cdft, Edft, chans, window, on_model=None, proj=None):
         chans = [c for c, ok in zip(chans, proj) if ok]
     else:
         un_model = None
-    near = np.abs(np.nan_to_num(Edft, nan=1e3)) < window
+    near = _in(Edft, window)
     m = near & (on_model >= MIN_PROJECTED) if on_model is not None else near
     if not m.any():
         return {"n_states": 0, "n_left_out": int(near.sum())}
@@ -258,9 +289,13 @@ def report(fitter, dft_path, dft_extra=None, extra_fitted=False, test_index=None
     kp = np.asarray(fitter.kpoints, float)
     Etb_p, Ctb_p = model_states(fitter, kp, chans, row_chan)
     Edft_p = np.asarray(fitter.target_dft_bands, float)
-    path_rms = _rms_near(Etb_p, Edft_p, window)
-    path_rms1 = _rms_near(Etb_p, Edft_p, 1.0)
-    gaps_p = _gap_stats(Etb_p, Edft_p, window)
+    lo, hi, ref = energy_window(Edft_p, float(window))
+    win = (lo, hi)
+    out["energy_window_eV"] = [lo, hi]
+    out["window_reference"] = ref
+    path_rms = _rms_near(Etb_p, Edft_p, win)
+    path_rms1 = _rms_near(Etb_p, Edft_p, (-1.0, 1.0))
+    gaps_p = _gap_stats(Etb_p, Edft_p, win)
     # ---- unseen k-points
     unseen = None
     if dft_extra is not None:
@@ -280,8 +315,9 @@ def report(fitter, dft_path, dft_extra=None, extra_fitted=False, test_index=None
             Etb_x, Ctb_x = model_states(fitter, kx[mask], chans, row_chan)
             Edft_x = Ex_all[mask]
             unseen = {"n_k": int(mask.sum()), "fitted_with_extra": bool(extra_fitted),
-                      "rmse_near_meV": _rms_near(Etb_x, Edft_x, window), "rmse_1eV_meV": _rms_near(Etb_x, Edft_x, 1.0),
-                      "gaps": _gap_stats(Etb_x, Edft_x, window)}
+                      "rmse_near_meV": _rms_near(Etb_x, Edft_x, win),
+                      "rmse_1eV_meV": _rms_near(Etb_x, Edft_x, (-1.0, 1.0)),
+                      "gaps": _gap_stats(Etb_x, Edft_x, win)}
     else:
         out["notes"].append("No off-path DFT k-points ([dft.extra]): M1 needs them; M2 and M3 use the path only.")
     # ---- M1
@@ -300,11 +336,14 @@ def report(fitter, dft_path, dft_extra=None, extra_fitted=False, test_index=None
     if unseen:
         gsets["unseen"] = unseen["gaps"]
     grades = []
-    for v in gsets.values():
-        if v.get("n_pairs"):
+    for name, v in gsets.items():
+        if v.get("n_pairs", 0) >= MIN_GAP_PAIRS:
             grades.append(_grade(v["median_relative"], "M2_median_relative"))
             if v.get("n_small", 0) >= MIN_SMALL_GAPS:              # too few small gaps: reported, not graded
                 grades.append(_grade(v.get("small_gap_log_ratio"), "M2_small_gap_log_ratio"))
+        elif v.get("n_pairs"):
+            out["notes"].append(f"M2 {name}: only {v['n_pairs']} gap(s) in the window (fewer than {MIN_GAP_PAIRS}): "
+                                "reported, not graded; widen --window.")
     out["metrics"]["M2"] = {"title": "gaps near E_F", **{k: v for k, v in gsets.items()}, "grade": _worst(*grades)}
     # ---- M3 / M4
     proj, unproj = projectable_channels(chans, dft_path, dft_extra)
@@ -328,12 +367,12 @@ def report(fitter, dft_path, dft_extra=None, extra_fitted=False, test_index=None
         else:
             out["notes"].append("The off-path data have no projections ([dft.extra] projwfc): M3/M4 use the path.")
     for name, Ctb, d, kc in sets:
-        st = _character_stats(Ctb, d["C"], d["E"], chans, window, d["on_model"], proj)
+        st = _character_stats(Ctb, d["C"], d["E"], chans, win, d["on_model"], proj)
         if st.get("n_states"):
             worst[name] = _worst_states(st.pop("_tvd"), st.pop("_mask"), d["E"], kc @ np.linalg.inv(B),
                                         int(fitter.target_indices[0]))
         m3[name] = st
-        near = np.abs(d["E"]) < window
+        near = _in(d["E"], win)
         if near.any():
             lacking = np.clip(d["total"] - d["on_model"], 0.0, None)      # projected, on families the model lacks
             unassigned = np.clip(1.0 - d["total"], 0.0, None)              # on no projected orbital at all
@@ -342,7 +381,8 @@ def report(fitter, dft_path, dft_extra=None, extra_fitted=False, test_index=None
                         "n_states": int(near.sum())}
     if m3:
         out["metrics"]["M3"] = {"title": "orbital character near E_F", **m3, "worst_states": worst,
-                                "grade": _worst(*[_grade(v.get("median_tvd"), "M3_median_tvd") for v in m3.values()])}
+                                "grade": _worst(*[_grade(v.get("median_tvd"), "M3_median_tvd") for v in m3.values()],
+                                                *[_grade(v.get("p90_tvd"), "M3_p90_tvd") for v in m3.values()])}
     else:
         out["metrics"]["M3"] = {"title": "orbital character near E_F", "grade": "n/a"}
     if m4:
@@ -375,9 +415,12 @@ def summary_lines(rep):
     m = rep["metrics"]
     L = []
     w = rep["window_eV"]
+    win = rep.get("energy_window_eV")
+    if win and rep.get("window_reference", "E_F") != "E_F":
+        L.append(f"Window: {win[0]:+.2f} ... {win[1]:+.2f} eV, {w:g} eV beyond the {rep['window_reference']}")
     a = m["M1"]
     if "unseen_rmse_near_meV" in a:
-        L.append(f"M1 bands, unseen off-path k ({a['n_unseen_k']}): RMSE within {w:g} eV {a['unseen_rmse_near_meV']:.1f} "
+        L.append(f"M1 bands, unseen off-path k ({a['n_unseen_k']}): RMSE in the window {a['unseen_rmse_near_meV']:.1f} "
                  f"meV vs path {a['path_rmse_near_meV']:.1f} meV (x{a['ratio']:.2f}); within 1 eV "
                  f"{a['unseen_rmse_1eV_meV']:.1f} vs {a['path_rmse_1eV_meV']:.1f}   [{a['grade']}]")
     else:
@@ -388,13 +431,15 @@ def summary_lines(rep):
     for name in ("path", "unseen"):
         v = b.get(name)
         if v and v.get("n_pairs"):
-            sm = (f", gaps < 50 meV model/DFT x{v['small_gap_ratio_median']:.2f} ({v['n_small']})"
+            sm = (f", gaps < 50 meV ({v['n_small']}): typically off by x{np.exp(v['small_gap_log_ratio']):.2f}"
+                  f" (median model/DFT x{v['small_gap_ratio_median']:.2f})"
                   if v.get("small_gap_ratio_median") is not None else "")
+            sm += "" if v["n_pairs"] >= MIN_GAP_PAIRS else f" [{v['n_pairs']} gaps: not graded]"
             dl = f", {v['n_doublets_left_out']} split doublets left out" if v.get("n_doublets_left_out") else ""
             parts.append(f"{name}: RMS {v['rms_meV']:.0f} meV, median {100 * v['median_relative']:.0f}%{sm}{dl}")
     L.append("M2 gaps near E_F: " + "; ".join(parts) + f"   [{b['grade']}]")
     c = m["M3"]
-    parts = [f"{n}: median {v['median_tvd']:.2f}, 90% {v['p90_tvd']:.2f} ({v['n_states']} states"
+    parts = [f"{n}: median {v['median_tvd']:.2f}, 90th percentile {v['p90_tvd']:.2f} ({v['n_states']} states"
              + (f", {v['n_left_out']} mostly unprojected left out" if v.get("n_left_out") else "") + ")"
              for n, v in c.items() if isinstance(v, dict) and v.get("n_states")]
     if parts:

@@ -25,6 +25,20 @@ class Helpers(unittest.TestCase):
         self.assertEqual(C._worst("green", "n/a", "amber"), "amber")
         self.assertEqual(C._worst("n/a"), "n/a")
 
+    def test_window_band_edges_and_thresholds(self):
+        from skfitter import confidence as C
+        metal = np.array([[-0.3, -0.01, 0.02, 0.4]])
+        self.assertEqual(C.energy_window(metal, 0.5)[:2], (-0.5, 0.5))
+        ins = np.array([[-1.2, -0.56, 0.39, 1.0], [-1.16, -0.7, 0.49, 1.1]])          # MoS2-like: gap at E_F
+        lo, hi, ref = C.energy_window(ins, 0.5)
+        self.assertAlmostEqual(lo, -1.06) and self.assertAlmostEqual(hi, 0.89)
+        self.assertIn("band edges", ref)
+        self.assertTrue(C._in(np.array([-1.0, 0.8]), (lo, hi)).all())
+        self.assertFalse(C._in(np.array([-1.2]), (lo, hi)).any())
+        self.assertEqual(C._grade(0.23, "M3_p90_tvd"), "amber")                         # MoS2 path tail
+        self.assertEqual(C._grade(0.18, "M3_p90_tvd"), "green")                         # Fe grid tail
+        self.assertEqual(C.MIN_GAP_PAIRS, 10)
+
     def test_gap_stats(self):
         from skfitter import confidence as C
         E = np.array([[-0.2, -0.17, 0.0, 0.1], [-0.3, -0.25, 0.05, 0.3]])

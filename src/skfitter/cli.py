@@ -1300,7 +1300,8 @@ def build_parser():
     p.add_argument("--nkfft", nargs="+", type=int, help="WannierBerri's FFT sub-grid (n or n1 n2 n3, dividing --nk; "
                                                        "default: its own choice). Memory grows as nkfft³ × orbitals²")
     p = add("confidence", "checks of the saved fit that decide how far its AHC/SHC can be trusted (M1-M4, M7)")
-    p.add_argument("--window", type=float, default=0.5, help="energy window around E_F for the checks (eV, default 0.5)")
+    p.add_argument("--window", type=float, default=0.5, help="energy window for the checks (eV, default 0.5): around E_F, or beyond the band edges when "
+                   "the DFT bands have a gap at E_F")
     p.add_argument("--tail-mesh", nargs="+", type=int, help="non-orthogonal models: k-mesh for the Löwdin range (default 12)")
     add("params", "list the bundled parameter sets", config=False)
     return ap
