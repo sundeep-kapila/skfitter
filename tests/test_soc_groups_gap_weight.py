@@ -96,6 +96,21 @@ class SocGroups(unittest.TestCase):
         self.assertEqual(out["lambda_Fe_d_eg_d_t2g"], 0.06)
         self.assertNotIn("lambda_Fe_p", out)                              # already present
 
+    def test_sk_model_keeps_soc_orbitals(self):
+        """SKModel (Properties, Wannier90 export, wcc) must use the fit's soc_orbitals: with subshell lambdas, or a
+        family left out, the default (every p/d family with lambda_<El>_<family>) gives a different H."""
+        import json
+        from skfitter.model.sk import SKModel
+        for soc in ({"Fe": ["p", "d_t2g", "d_eg"]}, {"Fe": ["d"]}):
+            f = fitter(self.SPLIT, ["d"], soc_orbitals=soc)
+            p = params(f, 5, lambda_Fe_p=0.3, lambda_Fe_d=0.08, lambda_Fe_d_t2g=0.05, lambda_Fe_d_eg_d_t2g=0.12)
+            m = SKModel.from_dict(json.loads(json.dumps(SKModel.from_fitter(f, p).to_dict())))
+            self.assertEqual(m.soc_orbitals, soc)
+            kk = np.asarray(f.kpoints[:4])
+            Em = np.array([np.linalg.eigvalsh(m.bloch(k)) for k in kk])
+            Ef = np.array([np.linalg.eigvalsh(f.build_hamiltonian(k, p)) for k in kk])
+            self.assertLess(np.abs(Em - Ef).max(), 1e-9)
+
     def test_bad_subshell(self):
         with self.assertRaises(ValueError) as cm:
             fitter(["s", "p", "d"], ["d"], soc_orbitals={"Fe": ["d_t2g"]})

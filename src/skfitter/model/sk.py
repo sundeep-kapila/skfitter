@@ -47,7 +47,7 @@ class SKModel:
     def __init__(self, *, lattice, species, frac_coords, site_orbitals, eq_site_map, params, cutoff, d0,
                  n_neighbors=1, soc=False, is_magnetic=False, non_orthogonal=False, moment_signs=None,
                  efermi=0.0, parent_sites=None, source=None, hopping_mode="decay", shell_distances=None,
-                 onsite_mix=None, moment_dirs=None, pair_shells=None):
+                 onsite_mix=None, moment_dirs=None, pair_shells=None, soc_orbitals=None, magnetic_orbitals=None):
         self.lattice = np.asarray(lattice, dtype=float).reshape(3, 3)
         self.species = [str(s) for s in species]
         self.frac_coords = np.asarray(frac_coords, dtype=float).reshape(-1, 3)
@@ -82,6 +82,12 @@ class SKModel:
         if onsite_mix and any(onsite_mix):
             self.onsite_mix = [{str(k): np.asarray(M, float) for k, M in (dict(site) if site else {}).items()}
                                for site in onsite_mix]
+        # soc_orbitals / magnetic_orbitals: the fit's [model] settings of the same names ({element: [families or
+        # subshells]}). None: every p/d/f family carries lambda_<El>_<family>; the exchange keys follow the params.
+        self.soc_orbitals = ({str(k): [str(x) for x in v] for k, v in soc_orbitals.items()}
+                             if soc_orbitals is not None else None)
+        self.magnetic_orbitals = ({str(k): [str(x) for x in v] for k, v in magnetic_orbitals.items()}
+                                  if magnetic_orbitals else None)
         if not (len(self.frac_coords) == len(self.site_orbitals) == len(self.eq_site_map) == n
                 == len(self.moment_signs) == len(self.parent_sites)):
             raise ValueError("SKModel: species, frac_coords, site_orbitals, eq_site_map, moment_signs and "
@@ -110,7 +116,9 @@ class SKModel:
                    shell_distances=getattr(fitter, "shell_distances", None),
                    pair_shells=fitter._pair_shells() if hasattr(fitter, "_pair_shells") else None,
                    onsite_mix=[dict(site) for site in (getattr(fitter, "onsite_mix_terms", None) or [])] or None,
-                   moment_dirs=[list(map(float, d)) for d in (getattr(fitter, "site_moment_dirs", None) or [])] or None)
+                   moment_dirs=[list(map(float, d)) for d in (getattr(fitter, "site_moment_dirs", None) or [])] or None,
+                   soc_orbitals=getattr(fitter, "soc_orbitals", None),
+                   magnetic_orbitals=getattr(fitter, "magnetic_orbitals", None) or None)
 
     def to_dict(self) -> dict:
         settings = {"n_neighbors": self.n_neighbors, "soc": self.soc, "is_magnetic": self.is_magnetic,
@@ -122,6 +130,10 @@ class SKModel:
             settings["moment_dirs"] = self.moment_dirs
         if self.onsite_mix:
             settings["onsite_mix"] = [{k: M.tolist() for k, M in site.items()} for site in self.onsite_mix]
+        if self.soc_orbitals is not None:
+            settings["soc_orbitals"] = self.soc_orbitals
+        if self.magnetic_orbitals:
+            settings["magnetic_orbitals"] = self.magnetic_orbitals
         return {
             "format": FORMAT, "version": FORMAT_VERSION,
             "lattice": self.lattice.tolist(), "species": self.species, "frac_coords": self.frac_coords.tolist(),
@@ -162,7 +174,8 @@ class SKModel:
                    parent_sites=data.get("parent_sites"), source=data.get("source"),
                    hopping_mode=st.get("hopping_mode", "decay"), shell_distances=st.get("shell_distances"),
                    onsite_mix=st.get("onsite_mix"), moment_dirs=st.get("moment_dirs"),
-                   pair_shells=st.get("pair_shells"))
+                   pair_shells=st.get("pair_shells"), soc_orbitals=st.get("soc_orbitals"),
+                   magnetic_orbitals=st.get("magnetic_orbitals"))
 
     def save(self, path: str) -> str:
         d = os.path.dirname(path)
@@ -319,6 +332,9 @@ class SKModel:
         f.site_moment_dirs = [np.asarray(d, float) for d in self.moment_dirs] if self.moment_dirs else None
         f.neighbor_list = []                      # build_hamiltonian then gives the on-site terms only
         f.onsite_mix_terms = [list(site.items()) for site in self.onsite_mix] if self.onsite_mix else None
+        f.soc_orbitals = self.soc_orbitals                # which blocks carry which lambda (as in the fit)
+        if self.magnetic_orbitals:
+            f.magnetic_orbitals = self.magnetic_orbitals  # else build_hamiltonian reads them from the delta keys
         return f
 
     @cached_property
@@ -430,7 +446,8 @@ class SKModel:
                        source={**self.source, "supercell": M.tolist()},
                        hopping_mode=self.hopping_mode, shell_distances=self.shell_distances,
                        pair_shells=self.shells_of_pairs, onsite_mix=mix if self.onsite_mix else None,
-                       moment_dirs=dirs if self.moment_dirs else None)
+                       moment_dirs=dirs if self.moment_dirs else None, soc_orbitals=self.soc_orbitals,
+                       magnetic_orbitals=self.magnetic_orbitals)
 
 
 def dft_path_points(fitter) -> list:
