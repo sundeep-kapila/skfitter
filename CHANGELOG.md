@@ -2,6 +2,14 @@
 
 ## 1.1.0.dev0 (development)
 
+- On-site mixing fits travel between computers. The `e_mix` matrices were the singular vectors of an SVD, which
+  are not unique and differ between linear-algebra libraries (same span, other matrices), so a fit reproduced only
+  on the machine that made it (Mn3Ge grid fit: 158 meV there, 716 meV elsewhere). New fits use a canonical basis
+  (Gram-Schmidt of the symmetrised elementary matrices in orbital order) and every fit file now carries its matrices
+  (`settings.onsite_mix_matrices`), which loading, `start_from`, warm starts and `skfitter check` adopt. Older files
+  without them rebuild the SVD basis with a warning: correct on the machine (numpy/LAPACK) that fitted them.
+- `SKModel` (Properties, Wannier90 export, wcc) keeps the fit's `soc_orbitals` and `magnetic_orbitals`; before, fits
+  with subshell λ or with a family left out lost or changed their spin-orbit terms in the model.
 - Spin–orbit coupling per symmetry block: `soc_orbitals` accepts symmetry subshells of the orbital set next to
   families, as `magnetic_orbitals` does. `{ Ir = ["d_t2g", "d_eg"] }` fits `lambda_Ir_d_t2g` (inside t2g) and
   `lambda_Ir_d_eg_d_t2g` (between t2g and e_g); `{ Mn = ["pxy", "pz"] }` fits λ inside pxy and between pxy and pz.

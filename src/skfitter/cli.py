@@ -301,6 +301,14 @@ def _fitter(conf, log):
         return J.build_fitter(conf["cfg"], conf["output"])
 
 
+def _adopt_mix_basis(fitter, prev, prev_settings, source):
+    """A previous fit's e_mix values mean its own on-site mixing matrices: give this model those matrices (saved with
+    the fit; for an older file, the SVD basis it was made with). Nothing to do if either model has no mixing."""
+    if any(getattr(fitter, "onsite_mix_terms", None) or []) and any(k.startswith("e_mix") for k in prev):
+        if not fitter.adopt_onsite_mix_basis((prev_settings or {}).get("onsite_mix_matrices"), source):
+            raise ConfigError(f"{source}: its on-site mixing terms do not match this model's")
+
+
 def _starting_values(conf, fitter, dft, log):
     """Initial values and bounds: a bundled parameter set (or the defaults), [fit.initial] / [fit.bounds], then a
     previous fit (start_from), whose values take precedence over [fit.initial] (which then only starts the parameters
@@ -325,6 +333,8 @@ def _starting_values(conf, fitter, dft, log):
         sk = J.get_skfitter()
         prev, _, prev_settings = sk.SKFitter.read_param_file(st["from"])
         prev = fitter.convert_legacy_params(prev, prev_settings)     # names before the element-pair integrals
+        with J.captured(log):
+            _adopt_mix_basis(fitter, prev, prev_settings, os.path.basename(st["from"]))
         prev_decay = (prev_settings or {}).get("hopping_mode", "decay") == "decay" if prev_settings else \
             any(k.startswith("eta_") for k in prev)
         if conf["cfg"].get("hopping_mode") == "shell" and prev_decay:
@@ -835,6 +845,8 @@ def cmd_check(conf, args, log):
     sk = J.get_skfitter()
     params, _, settings = sk.SKFitter.read_param_file(src)
     params = f.convert_legacy_params(params, settings)
+    with J.captured(log):
+        _adopt_mix_basis(f, params, settings, os.path.basename(src))
     keys = f._get_param_keys()
     missing = [k for k in keys if k not in params]
     if missing:

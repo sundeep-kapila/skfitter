@@ -1407,7 +1407,8 @@ def _site_representation(site_orbitals, W):
     return D, off
 
 
-def onsite_mixing_terms(structure, site_orbitals, eq_site_map, elements=None, symprec=1e-3, tol=1e-3):
+def onsite_mixing_terms(structure, site_orbitals, eq_site_map, elements=None, symprec=1e-3, tol=1e-3,
+                        basis="canonical"):
     """The on-site terms beyond one energy per orbital group that the site symmetry allows: real symmetric matrices
     M on a site's orbitals with D M D^T = M for every operation that leaves the site in place, with the identity of
     every group taken out. Between two groups of the same symmetry type (E_1 / E_2 of d on a trigonal site, two e_u
@@ -1415,8 +1416,17 @@ def onsite_mixing_terms(structure, site_orbitals, eq_site_map, elements=None, sy
     p_z with d_z2; within a group that is not irreducible (a whole d shell on a trigonal site) they are its crystal
     field. One parameter per matrix and class of equivalent sites, e_mix<eq>_<El>_<n>; the matrices of the other
     sites of a class are the representative's moved by an operation that maps it there. ``elements``: the elements
-    that get these terms (None: all). Returns (per site: [(key, M)], [keys in order])."""
+    that get these terms (None: all). Returns (per site: [(key, M)], [keys in order]).
+
+    ``basis``: 'canonical' (default) orthogonalises the symmetrised elementary matrices E_pq (p <= q, in orbital
+    order) by Gram-Schmidt, so the matrices - and the meaning of each e_mix parameter - are the same on every
+    computer. 'svd' is the basis of fits made before November 2026: the right singular vectors of the same set, which
+    differ between linear-algebra libraries within the same span (such a fit reproduces only on the machine that
+    made it, unless its matrices were saved with it: SKFitter.adopt_onsite_mix_basis)."""
     from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
+    mode = basis                                         # (``basis`` is reused below for the symmetrised E_pq)
+    if mode not in ("canonical", "svd"):
+        raise ValueError(f"onsite_mixing_terms: basis must be 'canonical' or 'svd', not {mode!r}")
     n = len(structure)
     out, keys = [[] for _ in range(n)], []
     want = [i for i in range(n) if site_orbitals[i] and (elements is None or structure[i].specie.symbol in elements)]
@@ -1454,11 +1464,22 @@ def onsite_mixing_terms(structure, site_orbitals, eq_site_map, elements=None, sy
                 ids.append(Ia.ravel() / np.linalg.norm(Ia))
             Qi, _ = np.linalg.qr(np.array(ids).T)
             V = V - (V @ Qi) @ Qi.T                          # the group identities are the on-site energies
-            _, sv, vt = np.linalg.svd(V, full_matrices=False)
             # (tol: the operations of a cell that is symmetric only to symprec leave small residues)
+            if mode == "svd":
+                _, sv, vt = np.linalg.svd(V, full_matrices=False)
+                rows = list(vt[:int((sv > tol * max(1.0, sv[0] if len(sv) else 1.0)).sum())])
+            else:
+                rows = []
+                for v in V:                                    # Gram-Schmidt in the fixed (p, q) order
+                    for _pass in range(2):
+                        for u in rows:
+                            v = v - (u @ v) * u
+                    nv = np.linalg.norm(v)
+                    if nv > tol:
+                        rows.append(v / nv)
             mats = []
-            for r in range(int((sv > tol * max(1.0, sv[0] if len(sv) else 1.0)).sum())):
-                M = vt[r].reshape(m, m); M = 0.5 * (M + M.T)
+            for r in range(len(rows)):
+                M = np.asarray(rows[r]).reshape(m, m); M = 0.5 * (M + M.T)
                 M = np.where(np.abs(M) < 1e-10, 0.0, M)
                 M /= np.abs(np.linalg.eigvalsh(M)).max()        # unit coupling: the levels move by +- the parameter
                 nz = M.ravel()[np.abs(M.ravel()) > 1e-8]
@@ -1722,6 +1743,7 @@ class SKFitter:
             els = None if onsite_mixing is True else list(onsite_mixing)
             self.onsite_mix_terms, mix_keys = onsite_mixing_terms(self.structure, self.site_orbitals,
                                                                   self.eq_site_map, els, symprec=self.symprec)
+            self.onsite_mixing_basis = "canonical"
             print(f"[INFO] On-site mixing: {len(mix_keys)} parameters ({', '.join(mix_keys) or 'none allowed'})")
 
         if self.dft_code == "espresso":
@@ -4023,7 +4045,68 @@ class SKFitter:
                if any(abs(d[2]) < 1 - 1e-6 for d in (getattr(self, "site_moment_dirs", None) or ())) else {}),
             **({"onsite_mixing": sorted({k for site in self.onsite_mix_terms for k, _ in site})}
                if any(getattr(self, "onsite_mix_terms", None) or []) else {}),
+            **({"onsite_mix_matrices": self.onsite_mix_matrices()}
+               if any(getattr(self, "onsite_mix_terms", None) or []) else {}),
         }
+
+    # settings that are carried by the file rather than compared with this model
+    _ADOPTED_SETTINGS = ("onsite_mix_matrices",)
+
+    def onsite_mix_matrices(self) -> dict:
+        """{e_mix key: matrix (list)} on the representative (first) site of each class: what an e_mix value means.
+        The other sites' matrices follow from it by symmetry, so this fixes the whole model."""
+        out = {}
+        for site in getattr(self, "onsite_mix_terms", None) or []:
+            for k, M in site:
+                if k not in out:
+                    out[k] = np.round(np.asarray(M, float), 12).tolist()
+        return out
+
+    def adopt_onsite_mix_basis(self, saved, source="the saved fit") -> bool:
+        """Give the e_mix parameters the matrices of a saved fit (``saved``: its onsite_mix_matrices), so that its
+        values mean what they meant when it was fitted. ``saved`` None: a fit from before the matrices were saved,
+        whose basis was the SVD one of the machine that made it; rebuild that basis here (right only on that machine,
+        or one with the same linear-algebra library). Returns False if the saved matrices do not span this model's
+        terms (different structure, orbitals or symmetry)."""
+        terms = getattr(self, "onsite_mix_terms", None) or []
+        if not any(terms):
+            return True
+        if saved is None:
+            if getattr(self, "onsite_mixing_basis", "canonical") == "svd":
+                return True
+            els = None if self.onsite_mixing is True else list(self.onsite_mixing)
+            self.onsite_mix_terms, _ = onsite_mixing_terms(self.structure, self.site_orbitals, self.eq_site_map, els,
+                                                           symprec=self.symprec, basis="svd")
+            self.onsite_mixing_basis = "svd"
+            print(f"[WARN] {source} has no on-site mixing matrices (made before they were saved): its e_mix values "
+                  "use the SVD basis of the machine that fitted it; rebuilt that basis here. If this is not that "
+                  "machine (or its numpy/LAPACK changed), the model will not reproduce the fit.")
+            self.__dict__.pop("_fast", None)
+            return True
+        rep = {}
+        for i, site in enumerate(terms):
+            for k, _ in site:
+                rep.setdefault(k, i)
+        if set(saved) != set(rep):
+            print(f"[WARN] {source}: its on-site mixing keys differ from this model's; matrices not adopted.")
+            return False
+        new = [list(site) for site in terms]
+        for cls in sorted({rep[k] for k in rep}):
+            keys = [k for k, _ in terms[cls]]
+            A = np.array([np.asarray(M, float).ravel() for _, M in terms[cls]])
+            B = np.array([np.asarray(saved[k], float).ravel() for k in keys])
+            C = B @ np.linalg.pinv(A)
+            if np.abs(C @ A - B).max() > 1e-6:
+                print(f"[WARN] {source}: its on-site mixing matrices are not combinations of this model's; not adopted.")
+                return False
+            for j, site in enumerate(terms):
+                if site and site[0][0] in keys:
+                    Ms = np.array([np.asarray(M, float) for _, M in site])
+                    new[j] = [(k, np.tensordot(C[a], Ms, axes=1)) for a, k in enumerate(keys)]
+        self.onsite_mix_terms = new
+        self.onsite_mixing_basis = "saved"
+        self.__dict__.pop("_fast", None)
+        return True
 
     @classmethod
     def find_param_file(cls, seedname, directory="."):
@@ -4107,7 +4190,8 @@ class SKFitter:
         if settings:
             current = self._settings_snapshot()
             diffs = [f"{k}: saved={settings[k]!r} vs current={current[k]!r}"
-                     for k in current if k in settings and settings[k] != current[k]]
+                     for k in current if k in settings and k not in self._ADOPTED_SETTINGS
+                     and settings[k] != current[k]]
             if diffs:
                 msg = "Saved fit was made with different settings:\n    " + "\n    ".join(diffs)
                 if strict:
@@ -4116,6 +4200,12 @@ class SKFitter:
                 print(f"[WARN] {msg}\n[WARN] Loading anyway (strict=False).")
         elif verbose:
             print("[WARN] Saved file has no settings record; cannot verify it matches this model.")
+
+        # on-site mixing: the e_mix values mean the saved fit's matrices (or, for older files, its machine's basis)
+        if any(getattr(self, "onsite_mix_terms", None) or []):
+            if not self.adopt_onsite_mix_basis((settings or {}).get("onsite_mix_matrices"), path) and strict:
+                print(f"[WARN] Not loading {path}.")
+                return False
 
         # 2. Key consistency: every free parameter of the *current* model must be present
         keys = self._get_param_keys()
@@ -4162,7 +4252,9 @@ class SKFitter:
             path = param_file or self.find_param_file(seedname, directory)
             if path and os.path.isfile(path):
                 try:
-                    saved, _, _ = self.read_param_file(path)
+                    saved, _, sset = self.read_param_file(path)
+                    if any(getattr(self, "onsite_mix_terms", None) or []) and any(k.startswith("e_mix") for k in saved):
+                        self.adopt_onsite_mix_basis((sset or {}).get("onsite_mix_matrices"), path)
                     free = set(self._get_param_keys())
                     init = dict(fit_kwargs.get("initial_params") or {})
                     init.update({k: v for k, v in saved.items() if k in free})  # saved values win

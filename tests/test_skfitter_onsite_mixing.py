@@ -114,3 +114,79 @@ def test_model_with_mixing_keeps_the_crystal_symmetry():
     sc = m.supercell([1, 1, 2])
     for i in range(sc.n_sites):
         assert np.allclose(sc.onsite(i), m.onsite(sc.parent_sites[i]))
+
+
+@pytest.mark.parametrize("make, orbs", [(nias, {"Mn": ["s", "dz2", "d_e1", "d_e2"], "Te": ["s", "p"]}),
+                                        (wurtzite, {"Zn": ["s", "p", "d"], "O": ["s", "p"]})])
+def test_canonical_basis_does_not_depend_on_the_linear_algebra(make, orbs, monkeypatch):
+    """The default (canonical) e_mix matrices come from Gram-Schmidt, not an SVD: the same with another SVD driver.
+    The old SVD basis spans the same terms but can change with the driver (why fits did not travel)."""
+    import scipy.linalg as sl
+    st = make()
+    eq = SpacegroupAnalyzer(st, symprec=1e-3).get_symmetry_dataset().equivalent_atoms
+    so = [orbs[s.specie.symbol] for s in st]
+    def mats(basis):
+        out, keys = onsite_mixing_terms(st, so, eq, basis=basis)
+        return keys, np.concatenate([M.ravel() for site in out for _, M in site])
+    k1, c1 = mats("canonical"); _, s1 = mats("svd")
+    monkeypatch.setattr(np.linalg, "svd", lambda a, full_matrices=True, **kw:
+                        sl.svd(a, full_matrices=full_matrices, lapack_driver="gesvd"))
+    k2, c2 = mats("canonical"); _, s2 = mats("svd")
+    assert k1 == k2 and len(k1) > 0 and np.allclose(c1, c2, atol=1e-12)
+    if make is wurtzite:                     # Zn s p d: degenerate singular values, the SVD basis is not unique
+        assert not np.allclose(s1, s2, atol=1e-8)
+    o1, _ = onsite_mixing_terms(st, so, eq, basis="canonical"); o2, _ = onsite_mixing_terms(st, so, eq, basis="svd")
+    for a, b in zip(o1, o2):
+        if a:
+            Ca = np.array([M.ravel() for _, M in a]); Cb = np.array([M.ravel() for _, M in b])
+            assert np.abs(Cb - (Cb @ np.linalg.pinv(Ca)) @ Ca).max() < 1e-8
+
+
+def test_saved_matrices_make_a_fit_portable(tmp_path):
+    """A fit file carries its e_mix matrices: a fitter whose basis differs (another machine's) adopts them on load and
+    gives the fitted bands; a file without them (older fits) rebuilds the SVD basis."""
+    if not _paths.HAS_SCIENCE or not os.path.isfile(os.path.join(_paths.EXAMPLES, "mnte-qe", "example.json")):
+        pytest.skip("MnTe example not available")
+    import json
+    import _examples_structure as X
+    cfg = {**X.cfg("mnte-qe"), "orbital_config": {"Mn": ["s", "dz2", "d_e1", "d_e2"], "Te": ["pz", "pxy"]},
+           "magnetic_orbitals": {"Mn": ["dz2", "d_e1", "d_e2"]}, "onsite_mixing": True}
+    f = X.fitter("mnte-qe", cfg)
+    keys = f._get_param_keys()
+    rng = np.random.default_rng(5)
+    p = f._param_vec_to_dict(np.array([0.0 if k.startswith("delta_spin") else 0.3 * rng.normal() for k in keys]))
+    for k in keys:
+        if k.startswith("e_mix"):
+            p[k] = 0.4 + 0.2 * rng.normal()
+    kk = np.asarray(f.kpoints[:3])
+    want = np.array([np.linalg.eigvalsh(f.build_hamiltonian(k, p)) for k in kk])
+    path = tmp_path / "fit_fit.json"
+    path.write_text(json.dumps({"parameters": {k: p[k] for k in keys}, "metrics": {}, "settings": f._settings_snapshot()}))
+    assert "onsite_mix_matrices" in f._settings_snapshot()
+
+    g = X.fitter("mnte-qe", cfg)                          # "another machine": rotate its e_mix basis
+    th = 0.7
+    R = np.array([[np.cos(th), -np.sin(th)], [np.sin(th), np.cos(th)]])
+    new = []
+    for site in g.onsite_mix_terms:
+        if len(site) == 2:
+            Ms = np.array([M for _, M in site])
+            new.append([(k, np.tensordot(R[a], Ms, axes=1)) for a, (k, _) in enumerate(site)])
+        else:
+            new.append(site)
+    g.onsite_mix_terms = new
+    got = np.array([np.linalg.eigvalsh(g.build_hamiltonian(k, p)) for k in kk])
+    assert np.abs(got - want).max() > 1e-3                 # the same numbers mean another model there
+    assert g.load_optimised_params(param_file=str(path), verbose=False)
+    got = np.array([np.linalg.eigvalsh(g.build_hamiltonian(k, g.opt_params)) for k in kk])
+    assert np.abs(got - want).max() < 1e-9 and g.onsite_mixing_basis == "saved"
+
+    old = {"parameters": {k: p[k] for k in keys}, "metrics": {},
+           "settings": {k: v for k, v in f._settings_snapshot().items() if k != "onsite_mix_matrices"}}
+    path.write_text(json.dumps(old))
+    h = X.fitter("mnte-qe", cfg)
+    assert h.load_optimised_params(param_file=str(path), verbose=False) and h.onsite_mixing_basis == "svd"
+    ref, _ = onsite_mixing_terms(h.structure, h.site_orbitals, h.eq_site_map, None, symprec=h.symprec, basis="svd")
+    for a, b in zip(h.onsite_mix_terms, ref):
+        for (ka, Ma), (kb, Mb) in zip(a, b):
+            assert ka == kb and np.allclose(Ma, Mb)
