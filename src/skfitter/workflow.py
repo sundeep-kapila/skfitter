@@ -495,6 +495,30 @@ def qe_projection_array(pj: dict, nsites: int, nk: int, nbands: int, half=None):
     return P
 
 
+# spin-orbit projections (projwfc.x with a fully relativistic pseudopotential) are on |l j mj> states: kept per
+# (l, j, |mj|) - finer than the shell, the closest to the orbital groups that such data allow (skfitter confidence M3)
+JM_COLS = [(l, j, a) for l in range(4) for j in (l + 0.5, l - 0.5) if j > 0 for a in np.arange(0.5, j + 0.5)]
+
+
+def qe_projection_jm(pj: dict, nsites: int, nk: int, nbands: int, half=None):
+    """(nk, nbands, nsites, len(JM_COLS)) weights on the (l, j, |mj|) states, or None without spin-orbit states."""
+    jm = pj.get("jm") or []
+    if not any(x is not None for x in jm):
+        return None
+    proj = pj["proj"]
+    if half is not None and proj.shape[1] == 2 * nk:
+        proj = proj[:, half * nk:(half + 1) * nk]
+    col = {c: i for i, c in enumerate(JM_COLS)}
+    P = np.zeros((nk, nbands, nsites, len(JM_COLS)), dtype=np.float32)
+    for s, ((na, l, _), x) in enumerate(zip(pj["states"], jm)):
+        if x is None or l > 3 or not 0 <= na < nsites:
+            continue
+        c = col.get((l, x[0], abs(x[1])))
+        if c is not None:
+            P[:, :, na, c] += proj[s, :, :nbands]
+    return P
+
+
 def load_dft_espresso(xml_path: str, bands_input: str = None, scf_path: str = None, projwfc_path: str = None,
                       log=print) -> dict:
     """Parse a Quantum ESPRESSO bands run (pw.x XML file; optional pw.x bands input for the k-path labels, SCF
@@ -530,11 +554,13 @@ def load_dft_espresso(xml_path: str, bands_input: str = None, scf_path: str = No
     sites = [{"symbol": s.specie.symbol, "Z": int(s.specie.Z), "frac": [float(c) for c in s.frac_coords]}
              for s in structure]
     P = {}
+    jm_up = None
     if projwfc_path and os.path.isfile(projwfc_path):
         try:
             nk, nb = up.shape
             pj_up = sk.read_qe_projwfc(projwfc_path)
             P["up"] = qe_projection_array(pj_up, len(sites), nk, nb, half=0)
+            jm_up = qe_projection_jm(pj_up, len(sites), nk, nb, half=0)
             if magnetic:
                 down_path = re.sub(r"up$", "down", projwfc_path)
                 if down_path != projwfc_path and os.path.isfile(down_path):
@@ -572,8 +598,11 @@ def load_dft_espresso(xml_path: str, bands_input: str = None, scf_path: str = No
         "dft_code": "espresso", "alat": float(data["alat"]),
         "projected_shells": {el: sorted(v) for el, v in shells.items()},
         "moments": sk.read_qe_site_moments(scf_path, len(sites)) if scf_path and os.path.isfile(scf_path) else None,
+        "jm_cols": [list(c) for c in JM_COLS] if (P and jm_up is not None) else None,
     }
     dft = {"meta": meta, "kcart": kcart, "E": E, "P": P}
+    if P and jm_up is not None:
+        dft["Pjm"] = {"up": jm_up}
     finalize_path(dft, bands_input)
     log(f"[skfitter] {meta['formula']} | {spacegroup} | {meta['nk']} k-points | {meta['nbands']} bands | "
         f"SOC={meta['soc']} | spin-polarised={magnetic} | projections={'yes' if P else 'no'}")
@@ -614,6 +643,8 @@ def save_dft_cache(path: str, dft: dict) -> None:
         arrays["E_down"] = dft["E"]["down"]
     for k, v in dft["P"].items():
         arrays[f"P_{k}"] = v
+    for k, v in (dft.get("Pjm") or {}).items():
+        arrays[f"Pjm_{k}"] = v
     np.savez_compressed(path, meta=json.dumps(dft["meta"]), **arrays)
 
 
@@ -628,9 +659,14 @@ def load_dft_cache(path: str, stamp_paths, kpath_file: str, dft_code: str = "vas
             stamp_paths = [stamp_paths]
         if meta.get("source_stamp") != files_stamp(stamp_paths):
             return None
+        if (dft_code == "espresso" and meta.get("has_projection") and len(meta.get("orbital_names") or []) < 9
+                and "jm_cols" not in meta):
+            return None                            # spin-orbit projections cached before (l, j, |mj|) was kept
         dft = {"meta": meta, "kcart": z["kcart"],
                "E": {"up": z["E_up"], "down": z["E_down"] if "E_down" in z.files else None},
                "P": {k: z[f"P_{k}"] for k in ("up", "down") if f"P_{k}" in z.files}}
+        if any(f.startswith("Pjm_") for f in z.files):
+            dft["Pjm"] = {k: z[f"Pjm_{k}"] for k in ("up", "down") if f"Pjm_{k}" in z.files}
         finalize_path(dft, kpath_file)
         return dft
     except Exception:  # noqa: BLE001

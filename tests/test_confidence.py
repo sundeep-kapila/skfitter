@@ -40,6 +40,24 @@ class Helpers(unittest.TestCase):
         self.assertEqual(C.MIN_GAP_PAIRS, 10)
         self.assertTrue(C._in(np.array([-1.4, 1.1]), (-1.5, 1.2)).all())               # a requested range
 
+    def test_jm_states_diagonalise_the_atomic_soc(self):
+        """The |l j mj> built from SKFitter's L matrices: every eigenstate of L.S (SKFitter's spin-up/spin-down
+        layout) lies in one j, with L.S = l/2 for j = l + 1/2 and -(l+1)/2 for j = l - 1/2."""
+        from skfitter import confidence as C
+        from skfitter.core import SKFitter
+        S = [0.5 * np.array([[0, 1], [1, 0]]), 0.5 * np.array([[0, -1j], [1j, 0]]), 0.5 * np.diag([1.0, -1.0])]
+        for fam, l in (("p", 1), ("d", 2), ("f", 3)):
+            V, lab = C.jm_states(fam)
+            self.assertEqual(sorted({x[0] for x in lab}), [l - 0.5, l + 0.5])
+            L = SKFitter._get_angular_momentum_matrices(fam)
+            w, X = np.linalg.eigh(sum(np.kron(Sa, np.asarray(La, complex)) for La, Sa in zip(L, S)))
+            W = np.abs(V.conj().T @ X) ** 2
+            up = np.array([x[0] == l + 0.5 for x in lab])
+            for i in range(len(w)):
+                in_up = W[up, i].sum()
+                self.assertTrue(in_up > 1 - 1e-9 or in_up < 1e-9)
+                self.assertAlmostEqual(w[i], l / 2 if in_up > 0.5 else -(l + 1) / 2, places=9)
+
     def test_gap_stats(self):
         from skfitter import confidence as C
         E = np.array([[-0.2, -0.17, 0.0, 0.1], [-0.3, -0.25, 0.05, 0.3]])
@@ -110,6 +128,12 @@ class Report(unittest.TestCase):
         self.assertEqual(r3["energy_window_eV"], [-0.6, 0.4])
         self.assertEqual(r3["window_reference"], "requested range")
         self.assertLess(r3["metrics"]["M3"]["path"]["n_states"], m["M3"]["path"]["n_states"])
+        # spin-orbit (j, mj) projections: M3 is graded per (l, j, |mj|), the shell-level numbers are reported
+        if dft["meta"].get("jm_cols"):
+            self.assertEqual(m["M3"]["graded_on"], "jmj")
+            fp = m["M3"]["fine"]["path"]
+            self.assertEqual(fp["n_states"], m["M3"]["path"]["n_states"])
+            self.assertGreaterEqual(fp["median_tvd"] + 1e-12, m["M3"]["path"]["median_tvd"] - 0.02)
 
 
 if __name__ == "__main__":

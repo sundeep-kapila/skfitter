@@ -487,7 +487,8 @@ def read_qe_projwfc(path):
     Orbital projections written by projwfc.x through `filproj` (files <filproj>.projwfc_up / .projwfc_down).
 
     Returns {'states': [(atom index (0-based), l, m or None), ...], 'proj': (n_states, nk, nbnd) array of
-    |<psi_nk|phi_state>|^2, 'noncolin', 'spinorbit', 'labels': [(atom index, species, shell label such as '4S'), ...]}.  m follows the real spherical harmonics of Quantum ESPRESSO
+    |<psi_nk|phi_state>|^2, 'noncolin', 'spinorbit', 'labels': [(atom index, species, shell label such as '4S'), ...],
+    'jm': [(j, mj) of a spin-orbit state, or None], ...]}.  m follows the real spherical harmonics of Quantum ESPRESSO
     (l=1: pz, px, py; l=2: dz2, dxz, dyz, dx2-y2, dxy) and is None for spin-orbit (j, mj) states.
     """
     with open(path, "r", encoding="utf-8", errors="replace") as fh:
@@ -505,7 +506,7 @@ def read_qe_projwfc(path):
     nstates, nks, nbnd = (int(x) for x in lines[head].split())
     flags = [x.upper().startswith("T") for x in lines[head + 1].replace(".", "").split()]
     state_re = re.compile(r"^\s*(\d+)\s+(\d+)\s*([A-Za-z][A-Za-z0-9_\-]*)\s+(\S+)\s+(.*)$")
-    states, labels, proj = [], [], np.empty((nstates, nks, nbnd))
+    states, labels, jm, proj = [], [], [], np.empty((nstates, nks, nbnd))
     pos = head + 2
     block = nks * nbnd
     for s in range(nstates):
@@ -516,13 +517,16 @@ def read_qe_projwfc(path):
         l = int(nums[1])
         mm = int(nums[2]) if len(nums) > 2 and re.fullmatch(r"[-+]?\d+", nums[2]) else None
         states.append((int(m.group(2)) - 1, l, mm))
+        num = r"[-+]?\d+(?:\.\d*)?"
+        jm.append((float(nums[2]), float(nums[3])) if mm is None and len(nums) > 3
+                  and re.fullmatch(num, nums[2]) and re.fullmatch(num, nums[3]) else None)
         labels.append((int(m.group(2)) - 1, m.group(3), m.group(4).upper()))
         data = np.array(" ".join(lines[pos + 1:pos + 1 + block]).split(), dtype=float)
         if data.size != 3 * block:
             raise ValueError(f"{path}: state {s + 1} has {data.size // 3} values, expected {block}.")
         proj[s] = data[2::3].reshape(nks, nbnd)
         pos += 1 + block
-    return {"states": states, "proj": proj, "noncolin": flags[0], "spinorbit": flags[1], "labels": labels}
+    return {"states": states, "proj": proj, "noncolin": flags[0], "spinorbit": flags[1], "labels": labels, "jm": jm}
 
 
 def read_qe_projwfc_labels(path):

@@ -17,7 +17,10 @@ zone, so the checks look there:
       the model's weight on them is reported), compared by the total-variation distance 0.5 Σ|w_TB - w_DFT| (0: same
       character, 1: none in common); graded on the median and on the 90th percentile (the tail: a few states of
       wrong character can carry the whole Berry curvature, e.g. the K-valley valence tops of MoS2), with the channels
-      that are off on average and the worst states;
+      that are off on average and the worst states. Graded at the finest resolution the projections allow: the
+      model's orbital groups (dz2 / d_e1 / d_e2, pz / pxy, ...) for m-resolved projections, (l, j, |mj|) for spin-orbit
+      projections (projwfc.x with a fully relativistic pseudopotential has no m-resolved weights); the shell-level
+      numbers are reported next to it;
   M4  basis completeness near E_F: the DFT weight on projected orbital families the model lacks (graded), and
       the weight on no projected orbital at all (reported: it may be a family the model has but the pseudopotential
       cannot project, such as Mn 4p, or one the model lacks);
@@ -122,8 +125,9 @@ def _degenerate_average(E, W, tol=1e-3):
     return W
 
 
-def model_states(fitter, k_cart, chans, row_chan):
-    """Energies (n_k, nb) and channel weights (n_k, nb, n_chan) of the fitted window of the model at k_cart."""
+def model_states(fitter, k_cart, chans, row_chan, vectors=False):
+    """Energies (n_k, nb) and channel weights (n_k, nb, n_chan) of the fitted window of the model at k_cart
+    (and the eigenvectors (n_k, rows, nb) with ``vectors``)."""
     H = fitter._tb_orthogonal_hamiltonians(np.asarray(k_cart, float))
     E, U = np.linalg.eigh(H)
     idx = list(fitter.target_tb_band_indices)
@@ -134,7 +138,130 @@ def model_states(fitter, k_cart, chans, row_chan):
         C[:, :, c] = w[:, row_chan == c, :].sum(axis=1)
     for k in range(E.shape[0]):
         C[k] = _degenerate_average(E[k], C[k])
-    return E, C
+    return (E, C, U) if vectors else (E, C)
+
+
+# ------------------------------------------------------------------------------------------------ finer channels (M3)
+_L_OF = {"s": 0, "p": 1, "d": 2, "f": 3}
+
+
+def jm_states(fam):
+    """|l j mj> of a shell as columns V (2(2l+1) x 2(2l+1)) over the shell's real orbitals x spin (spin-up block, then
+    spin-down, as SKFitter's H), from SKFitter's own L matrices (J^2 and J_z eigenvectors), and their (j, mj)."""
+    from skfitter.core import SKFitter
+    l = _L_OF[fam]
+    n = 2 * l + 1
+    L = [np.zeros((1, 1))] * 3 if l == 0 else SKFitter._get_angular_momentum_matrices(fam)
+    S = [0.5 * np.array([[0, 1], [1, 0]]), 0.5 * np.array([[0, -1j], [1j, 0]]), 0.5 * np.diag([1.0, -1.0])]
+    J = [np.kron(np.eye(2), np.asarray(La, complex)) + np.kron(Sa, np.eye(n)) for La, Sa in zip(L, S)]
+    J2 = sum(Ja @ Ja for Ja in J)
+    _, V = np.linalg.eigh(J2 + 1e-3 * J[2])
+    jj = np.real(np.einsum("in,ij,jn->n", V.conj(), J2, V))
+    mj = np.real(np.einsum("in,ij,jn->n", V.conj(), J[2], V))
+    j = np.round(-0.5 + np.sqrt(0.25 + jj), 1)
+    return V, [(float(a), float(np.round(2 * b) / 2)) for a, b in zip(j, mj)]
+
+
+def fine_channels(fitter, dft):
+    """The resolution M3 can use with these DFT projections, below (element, l): 'subgroup' - the model's orbital
+    groups (dz2 / d_e1 / d_e2, pz / pxy, d_t2g / d_eg ...) when the projections are m-resolved (VASP LORBIT = 11, QE
+    without spin-orbit); 'jmj' - (l, j, |mj|) for spin-orbit projections (QE fully relativistic: no m-resolved
+    weights exist there); None otherwise. Returns (mode, channels)."""
+    from skfitter.workflow import SUB_TO_PROJ
+    if dft is None:
+        return None, []
+    meta = dft["meta"]
+    if meta.get("jm_cols") and dft.get("Pjm"):
+        els = []
+        for i, subs in enumerate(fitter.site_orbitals):
+            el = fitter.structure[i].specie.symbol
+            for fam in {fitter.FAMILY_MAP[x] for x in subs}:
+                for (l, j, a) in meta["jm_cols"]:
+                    if l == _L_OF[fam] and (el, l, j, a) not in els:
+                        els.append((el, l, j, a))
+        return "jmj", els
+    names = meta.get("orbital_names") or []
+    if len(names) >= 9:
+        chans = []
+        for i, subs in enumerate(fitter.site_orbitals):
+            el = fitter.structure[i].specie.symbol
+            for sub in subs:
+                if all(c in names for c in SUB_TO_PROJ.get(sub, [None])) and (el, sub) not in chans:
+                    chans.append((el, sub))
+        return "subgroup", chans
+    return None, []
+
+
+def model_fine_weights(fitter, U, mode, fchans):
+    """(k, bands, channel) weights of the model's eigenvectors U (k, rows, bands) on the fine channels."""
+    from skfitter.core import sub_basis
+    C = np.zeros((U.shape[0], U.shape[2], len(fchans)))
+    idx = {c: i for i, c in enumerate(fchans)}
+    N = fitter.base_dim
+    spinful = fitter.total_dim == 2 * N
+    for i, subs in enumerate(fitter.site_orbitals):
+        el = fitter.structure[i].specie.symbol
+        off = fitter.site_offsets[i]
+        rows_of, pos = {}, off
+        for sub in subs:
+            d = fitter.SUB_ORBITALS[sub]["dim"]
+            rows_of[sub] = list(range(pos, pos + d))
+            pos += d
+        if mode == "subgroup":
+            for sub, rows in rows_of.items():
+                c = idx.get((el, sub))
+                if c is None:
+                    continue
+                rr = rows + ([N + r for r in rows] if spinful else [])
+                C[:, :, c] += (np.abs(U[:, rr, :]) ** 2).sum(axis=1)
+            continue
+        for fam in sorted({fitter.FAMILY_MAP[x] for x in subs}):
+            fsubs = [x for x in subs if fitter.FAMILY_MAP[x] == fam]
+            B = np.vstack([sub_basis(x) for x in fsubs])                    # (rows, 2l+1)
+            rows = sum((rows_of[x] for x in fsubs), [])
+            n = B.shape[1]
+            V, labels = jm_states(fam)
+            T = np.zeros((2 * n, 2 * len(rows)))
+            T[:n, :len(rows)] = B.T
+            T[n:, len(rows):] = B.T
+            A = V.conj().T @ T                                               # (2n, 2 rows)
+            amp = np.einsum("sr,krb->ksb", A, U[:, rows + [N + r for r in rows], :])
+            w = np.abs(amp) ** 2
+            for s_, (j, mj) in enumerate(labels):
+                c = idx.get((el, _L_OF[fam], j, abs(mj)))
+                if c is not None:
+                    C[:, :, c] += w[:, s_, :]
+    return C
+
+
+def dft_fine_weights(fitter, dft, mode, fchans):
+    """(k, bands, channel) DFT weights on the fine channels (fitted window), normalised to them."""
+    from skfitter.workflow import SUB_TO_PROJ
+    meta = dft["meta"]
+    sym = [s["symbol"] for s in meta["sites"]]
+    idx = list(fitter.target_indices)
+    if mode == "jmj":
+        P = np.asarray(dft["Pjm"]["up"], float)[:, idx]
+        cols = [tuple(c) for c in meta["jm_cols"]]
+        get = lambda ch: [cols.index(ch[1:])] if ch[1:] in cols else []
+    else:
+        P = np.asarray(dft["P"]["up"], float)[:, idx]
+        names = meta["orbital_names"]
+        get = lambda ch: [names.index(x) for x in SUB_TO_PROJ.get(ch[1], []) if x in names]
+    C = np.zeros((P.shape[0], P.shape[1], len(fchans)))
+    for c, ch in enumerate(fchans):
+        rows = [i for i, s_ in enumerate(sym) if s_ == ch[0]]
+        cc = get(ch)
+        if rows and cc:
+            C[:, :, c] = P[:, :, rows][:, :, :, cc].sum(axis=(2, 3))
+    return C
+
+
+def fine_label(mode, ch):
+    if mode == "jmj":
+        el, l, j, a = ch
+        return f"{el} {'spdf'[l]} j={j:g} |mj|={a:g}"
+    return f"{ch[0]} {ch[1]}"
 
 
 def projectable_channels(chans, *dfts):
@@ -291,7 +418,7 @@ def report(fitter, dft_path, dft_extra=None, extra_fitted=False, test_index=None
     B = fitter.structure.lattice.reciprocal_lattice.matrix
     # ---- path
     kp = np.asarray(fitter.kpoints, float)
-    Etb_p, Ctb_p = model_states(fitter, kp, chans, row_chan)
+    Etb_p, Ctb_p, U_p = model_states(fitter, kp, chans, row_chan, vectors=True)
     Edft_p = np.asarray(fitter.target_dft_bands, float)
     if erange is not None:
         lo, hi = sorted(float(x) for x in erange)
@@ -364,18 +491,39 @@ def report(fitter, dft_path, dft_extra=None, extra_fitted=False, test_index=None
     m3, m4, worst = {}, {}, {}
     sets = []
     if dp is not None:
-        sets.append(("path", Ctb_p, dp, kp))
+        sets.append(("path", Ctb_p, dp, kp, Etb_p, U_p, dft_path))
     else:
         out["notes"].append("The path data have no orbital projections: M3/M4 need projwfc.x (QE) or LORBIT = 11.")
     if dft_extra is not None:
         dx = dft_states(fitter, dft_extra, chans)
         if dx is not None:
-            Etb_xa, Ctb_xa = model_states(fitter, np.asarray(dft_extra["kcart"], float), chans, row_chan)
-            sets.append(("extra", Ctb_xa, dx, np.asarray(dft_extra["kcart"], float)))
+            Etb_xa, Ctb_xa, U_xa = model_states(fitter, np.asarray(dft_extra["kcart"], float), chans, row_chan,
+                                                vectors=True)
+            sets.append(("extra", Ctb_xa, dx, np.asarray(dft_extra["kcart"], float), Etb_xa, U_xa, dft_extra))
         else:
             out["notes"].append("The off-path data have no projections ([dft.extra] projwfc): M3/M4 use the path.")
-    for name, Ctb, d, kc in sets:
+    fine = {}
+    for name, Ctb, d, kc, Etb, U, raw in sets:
         st = _character_stats(Ctb, d["C"], d["E"], chans, win, d["on_model"], proj)
+        mode, fch = fine_channels(fitter, raw)
+        if mode and fch and st.get("n_states"):
+            Ftb = model_fine_weights(fitter, U, mode, fch)
+            Fd = dft_fine_weights(fitter, raw, mode, fch)
+            for k in range(Ftb.shape[0]):
+                Ftb[k] = _degenerate_average(Etb[k], Ftb[k])
+                Fd[k] = _degenerate_average(d["E"][k], Fd[k])
+            fam_of = ["spdf"[c[1]] if mode == "jmj" else fitter.FAMILY_MAP[c[1]] for c in fch]
+            fproj = np.array([bool(proj[chans.index((c[0], f))]) if (c[0], f) in chans else False
+                              for c, f in zip(fch, fam_of)], bool)
+            Fd = Fd / np.maximum(Fd[:, :, fproj].sum(axis=2, keepdims=True), 1e-12)
+            fs = _character_stats(Ftb, Fd, d["E"], [(fine_label(mode, c), "") for c in fch], win, d["on_model"], fproj)
+            if fs.get("n_states"):
+                fs["worst_states"] = _worst_states(fs.pop("_tvd"), fs.pop("_mask"), d["E"], kc @ np.linalg.inv(B),
+                                                   int(fitter.target_indices[0]))
+                for x in fs.get("channel_bias", []):
+                    x["channel"] = x["channel"].strip()
+                fs["resolution"] = mode
+                fine[name] = fs
         if st.get("n_states"):
             worst[name] = _worst_states(st.pop("_tvd"), st.pop("_mask"), d["E"], kc @ np.linalg.inv(B),
                                         int(fitter.target_indices[0]))
@@ -388,9 +536,11 @@ def report(fitter, dft_path, dft_extra=None, extra_fitted=False, test_index=None
                         "mean_unassigned": float(unassigned[near].mean()), "max_unassigned": float(unassigned[near].max()),
                         "n_states": int(near.sum())}
     if m3:
-        out["metrics"]["M3"] = {"title": "orbital character near E_F", **m3, "worst_states": worst,
-                                "grade": _worst(*[_grade(v.get("median_tvd"), "M3_median_tvd") for v in m3.values()],
-                                                *[_grade(v.get("p90_tvd"), "M3_p90_tvd") for v in m3.values()])}
+        graded = fine if fine else m3                 # graded at the finest resolution the projections allow
+        out["metrics"]["M3"] = {"title": "orbital character near E_F", **m3, "worst_states": worst, "fine": fine,
+                                "graded_on": next(iter(fine.values()))["resolution"] if fine else "family",
+                                "grade": _worst(*[_grade(v.get("median_tvd"), "M3_median_tvd") for v in graded.values()],
+                                                *[_grade(v.get("p90_tvd"), "M3_p90_tvd") for v in graded.values()])}
     else:
         out["metrics"]["M3"] = {"title": "orbital character near E_F", "grade": "n/a"}
     if m4:
@@ -449,14 +599,25 @@ def summary_lines(rep):
             parts.append(f"{name}: RMS {v['rms_meV']:.0f} meV, median {100 * v['median_relative']:.0f}%{sm}{dl}")
     L.append("M2 gaps near E_F: " + "; ".join(parts) + f"   [{b['grade']}]")
     c = m["M3"]
-    parts = [f"{n}: median {v['median_tvd']:.2f}, 90th percentile {v['p90_tvd']:.2f} ({v['n_states']} states"
-             + (f", {v['n_left_out']} mostly unprojected left out" if v.get("n_left_out") else "") + ")"
-             for n, v in c.items() if isinstance(v, dict) and v.get("n_states")]
-    if parts:
-        top = next((v for v in c.values() if isinstance(v, dict) and v.get("channel_bias")), None)
-        bias = ", ".join(f"{x['channel']} {x['model_minus_dft']:+.2f}" for x in (top["channel_bias"][:3] if top else []))
-        L.append(f"M3 orbital character (0 same, 1 none in common): " + "; ".join(parts)
-                 + (f"; model - DFT: {bias}" if bias else "") + f"   [{c['grade']}]")
+    def _parts(dd):
+        return [f"{n}: median {v['median_tvd']:.2f}, 90th percentile {v['p90_tvd']:.2f} ({v['n_states']} states"
+                + (f", {v['n_left_out']} mostly unprojected left out" if v.get("n_left_out") else "") + ")"
+                for n, v in dd.items() if isinstance(v, dict) and v.get("n_states")]
+    def _bias(dd):
+        top = next((v for v in dd.values() if isinstance(v, dict) and v.get("channel_bias")), None)
+        return ", ".join(f"{x['channel']} {x['model_minus_dft']:+.2f}" for x in (top["channel_bias"][:3] if top else []))
+    fam = {k: v for k, v in c.items() if k in ("path", "extra")}
+    if _parts(fam):
+        fine = c.get("fine") or {}
+        res = {"jmj": "l, j, |mj|", "subgroup": "orbital groups"}.get(c.get("graded_on"), "")
+        if fine:
+            L.append(f"M3 orbital character by {res} (0 same, 1 none in common): " + "; ".join(_parts(fine))
+                     + (f"; model - DFT: {_bias(fine)}" if _bias(fine) else "") + f"   [{c['grade']}]")
+            L.append("   by element and shell (reported): " + "; ".join(_parts(fam))
+                     + (f"; model - DFT: {_bias(fam)}" if _bias(fam) else ""))
+        else:
+            L.append(f"M3 orbital character (0 same, 1 none in common): " + "; ".join(_parts(fam))
+                     + (f"; model - DFT: {_bias(fam)}" if _bias(fam) else "") + f"   [{c['grade']}]")
     else:
         L.append(f"M3 orbital character: no projections   [{c['grade']}]")
     d = m["M4"]
