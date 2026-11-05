@@ -38,6 +38,7 @@ class Helpers(unittest.TestCase):
         self.assertEqual(C._grade(0.23, "M3_p90_tvd"), "amber")                         # MoS2 path tail
         self.assertEqual(C._grade(0.18, "M3_p90_tvd"), "green")                         # Fe grid tail
         self.assertEqual(C.MIN_GAP_PAIRS, 10)
+        self.assertTrue(C._in(np.array([-1.4, 1.1]), (-1.5, 1.2)).all())               # a requested range
 
     def test_gap_stats(self):
         from skfitter import confidence as C
@@ -105,6 +106,10 @@ class Report(unittest.TestCase):
         self.assertTrue(any(l.startswith("Overall") for l in C.summary_lines(rep)))
         rep2 = C.report(f, dft, dft, extra_fitted=True, test_index=[], window=1.0)
         self.assertEqual(rep2["metrics"]["M1"]["grade"], "n/a")
+        r3 = C.report(f, dft, dft, extra_fitted=False, window=1.0, erange=(0.4, -0.6))   # a range replaces the window
+        self.assertEqual(r3["energy_window_eV"], [-0.6, 0.4])
+        self.assertEqual(r3["window_reference"], "requested range")
+        self.assertLess(r3["metrics"]["M3"]["path"]["n_states"], m["M3"]["path"]["n_states"])
 
 
 if __name__ == "__main__":

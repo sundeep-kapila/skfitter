@@ -25,7 +25,9 @@ zone, so the checks look there:
       the range of the Löwdin-orthogonalised H (largest coupling beyond the SK neighbour range), which is what a
       Berry-phase calculation actually uses.
 
-Energy window: ``window`` (eV) around E_F for a metal; for a model with a gap at E_F in the path DFT bands (an
+Energy window: ``erange`` (lo, hi) when given - the energies where the response is to be quoted, which is what a
+grade is about (MoS2: green from the gap to +0.9 eV, amber once the K-valley valence tops, whose SHC the paper fit
+misses, are in); otherwise ``window`` (eV) around E_F for a metal; for a model with a gap at E_F in the path DFT bands (an
 insulator, E_F mid-gap) from ``window`` below the valence-band top to ``window`` above the conduction-band bottom, so
 that the band-edge states, where the response of a doped or gated insulator lives, are in it.
 M2 grades only with at least MIN_GAP_PAIRS gaps (its small-gap ratio with MIN_SMALL_GAPS), else it reports them.
@@ -272,13 +274,15 @@ def loewdin_tail(fitter, mesh=None):
 
 
 # ------------------------------------------------------------------------------------------------ report
-def report(fitter, dft_path, dft_extra=None, extra_fitted=False, test_index=None, window=0.5, tail_mesh=None):
+def report(fitter, dft_path, dft_extra=None, extra_fitted=False, test_index=None, window=0.5, tail_mesh=None,
+           erange=None):
     """
     The confidence checks of a fitted model (``fitter.opt_params``). ``dft_path``: the data dict of the path run
     (with projections for M3/M4); ``dft_extra``: the data dict of an off-path run (k-points, energies and, if
     present, projections) or None; ``extra_fitted``: whether the fit used those points ([dft.extra]) – then only
     ``test_index`` (the held-out points) count as unseen. Returns a dict (JSON-safe) with the metrics, verdicts and
-    the worst states.
+    the worst states. ``erange`` (lo, hi) in eV relative to E_F: grade the states in this range instead of the
+    window (the energies over which an AHC/SHC is to be quoted, e.g. the range of its sigma(E) curve).
     """
     out = {"window_eV": float(window), "thresholds": {k: list(v) for k, v in THRESHOLDS.items()},
            "metrics": {}, "notes": []}
@@ -289,7 +293,11 @@ def report(fitter, dft_path, dft_extra=None, extra_fitted=False, test_index=None
     kp = np.asarray(fitter.kpoints, float)
     Etb_p, Ctb_p = model_states(fitter, kp, chans, row_chan)
     Edft_p = np.asarray(fitter.target_dft_bands, float)
-    lo, hi, ref = energy_window(Edft_p, float(window))
+    if erange is not None:
+        lo, hi = sorted(float(x) for x in erange)
+        ref = "requested range"
+    else:
+        lo, hi, ref = energy_window(Edft_p, float(window))
     win = (lo, hi)
     out["energy_window_eV"] = [lo, hi]
     out["window_reference"] = ref
@@ -416,7 +424,9 @@ def summary_lines(rep):
     L = []
     w = rep["window_eV"]
     win = rep.get("energy_window_eV")
-    if win and rep.get("window_reference", "E_F") != "E_F":
+    if win and rep.get("window_reference") == "requested range":
+        L.append(f"Range: {win[0]:+.2f} ... {win[1]:+.2f} eV (the energies where the response is to be quoted)")
+    elif win and rep.get("window_reference", "E_F") != "E_F":
         L.append(f"Window: {win[0]:+.2f} ... {win[1]:+.2f} eV, {w:g} eV beyond the {rep['window_reference']}")
     a = m["M1"]
     if "unseen_rmse_near_meV" in a:

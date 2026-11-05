@@ -1210,12 +1210,14 @@ def cmd_confidence(conf, args, log):
                      "is chosen again by the current rule and may differ from the fit's.")
     dx = _load_extra_dft(conf, conf["output"], log)
     mesh = [int(x) for x in args.tail_mesh] * (3 if len(args.tail_mesh) == 1 else 1) if args.tail_mesh else None
-    rep = C.report(f, dft, dx, extra_fitted=fitted_extra, test_index=test_index, window=args.window, tail_mesh=mesh)
+    rep = C.report(f, dft, dx, extra_fitted=fitted_extra, test_index=test_index, window=args.window, tail_mesh=mesh,
+                   erange=args.range)
     rep["notes"] = notes + rep["notes"]
     rep["name"] = conf["name"]
     for line in C.summary_lines(rep):
         _say(line)
-    path = os.path.join(conf["output"], f"{conf['name']}_confidence.json")
+    tag = f"_range{args.range[0]:g}_{args.range[1]:g}" if args.range else ("" if args.window == 0.5 else f"_w{args.window:g}")
+    path = os.path.join(conf["output"], f"{conf['name']}_confidence{tag}.json")
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(rep, fh, indent=1, default=float)
     _say(f"Wrote {os.path.basename(path)}")
@@ -1302,6 +1304,8 @@ def build_parser():
     p = add("confidence", "checks of the saved fit that decide how far its AHC/SHC can be trusted (M1-M4, M7)")
     p.add_argument("--window", type=float, default=0.5, help="energy window for the checks (eV, default 0.5): around E_F, or beyond the band edges when "
                    "the DFT bands have a gap at E_F")
+    p.add_argument("--range", nargs=2, type=float, metavar=("EMIN", "EMAX"),
+                   help="grade the states in EMIN..EMAX (eV from E_F): where the AHC/SHC is to be quoted (overrides --window)")
     p.add_argument("--tail-mesh", nargs="+", type=int, help="non-orthogonal models: k-mesh for the Löwdin range (default 12)")
     add("params", "list the bundled parameter sets", config=False)
     return ap
