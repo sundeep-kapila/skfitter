@@ -56,6 +56,12 @@ THRESHOLDS = {
     "M2_small_gap_log_ratio": (np.log(1.5), np.log(2.0)),   # |log(model/DFT)| of the 5-50 meV gaps (median)
     "M3_median_tvd": (0.10, 0.20),       # median total-variation distance of the orbital character
     "M3_p90_tvd": (0.20, 0.30),          # its 90th percentile (Fe/Pt <= 0.18; MoS2 path 0.23; Mn3Ir 0.36-0.40)
+    # below the shell ((l, j, |mj|) or orbital groups) the distances are larger: calibrated on 7 fits (5 Nov 2026):
+    # Fe, Pt (AHC/SHC good) median <= 0.08, p90 <= 0.29; MoS2 band-edge window 0.15-0.22 / 0.27-0.32 (SHC ~0 in both
+    # models there), over its SHC range 0.25 / 0.54-0.65; Mn3Ir 0.21-0.29 / 0.47-0.58; Mn3Ge 0.25-0.31 / 0.39-0.56;
+    # EuMn2Bi2 0.36-0.55 / 0.61 (all wrong). Provisional: two positive controls.
+    "M3_median_tvd_fine": (0.10, 0.25),
+    "M3_p90_tvd_fine": (0.30, 0.40),
     "M4_missing": (0.03, 0.08),          # mean DFT weight the model cannot carry (states within the window)
     "M7_tail_meV": (10.0, 50.0),         # largest Löwdin coupling beyond the SK range
 }
@@ -537,10 +543,11 @@ def report(fitter, dft_path, dft_extra=None, extra_fitted=False, test_index=None
                         "n_states": int(near.sum())}
     if m3:
         graded = fine if fine else m3                 # graded at the finest resolution the projections allow
+        sfx = "_fine" if fine else ""
         out["metrics"]["M3"] = {"title": "orbital character near E_F", **m3, "worst_states": worst, "fine": fine,
                                 "graded_on": next(iter(fine.values()))["resolution"] if fine else "family",
-                                "grade": _worst(*[_grade(v.get("median_tvd"), "M3_median_tvd") for v in graded.values()],
-                                                *[_grade(v.get("p90_tvd"), "M3_p90_tvd") for v in graded.values()])}
+                                "grade": _worst(*[_grade(v.get("median_tvd"), "M3_median_tvd" + sfx) for v in graded.values()],
+                                                *[_grade(v.get("p90_tvd"), "M3_p90_tvd" + sfx) for v in graded.values()])}
     else:
         out["metrics"]["M3"] = {"title": "orbital character near E_F", "grade": "n/a"}
     if m4:
