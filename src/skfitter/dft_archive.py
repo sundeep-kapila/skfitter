@@ -145,6 +145,9 @@ def resolve(archive: str, code: str, cache_root: str, *, need=(), want=(), spin:
     if not os.path.isfile(archive):
         raise ArchiveError(f"{label} archive: file not found: {archive}")
     explicit = dict(explicit or {})
+    pw = str(explicit.get("projwfc") or "")
+    if pw.endswith("_up") and "projwfc_down" not in explicit:     # a named spin-up projwfc file: its spin-down twin
+        explicit["projwfc_down"] = pw[:-3] + "_down"
     digest = _sha1(archive)
     folder = os.path.join(cache_root, CACHE, digest[:16])
     os.makedirs(folder, exist_ok=True)

@@ -46,7 +46,7 @@ def test_registry_and_refusals(P):
     assert {"electronic.bands", "electronic.dos", "electronic.edges", "electronic.masses", "electronic.compare",
             "geometric.berry_curvature", "geometric.spin_berry", "geometric.wilson", "geometric.chern",
             "geometric.ahc", "geometric.shc"} <= ids
-    assert [f["id"] for f in reg["families"] if f["installed"]] == ["electronic", "geometric"]
+    assert [f["id"] for f in reg["families"] if f["installed"]] == ["electronic", "geometric", "boltzmann"]
     assert all(c["formula"] and c["help"] for c in reg["calculators"])      # the web typesets every formula (KaTeX)
     h = T.haldane()
     el = P.eligible(h)

@@ -998,6 +998,85 @@ def cmd_berry(conf, args, log):
     return _run_properties(conf, r["fitter"], args.only, log, getattr(args, "index", None))
 
 
+def _transport_one(conf, log, overrides=None):
+    """boltzmann.transport on the saved fit of ``conf`` with its [transport] inputs (and ``overrides``)."""
+    from skfitter import properties as P
+    from skfitter.model.sk import SKModel
+    params = dict(conf["raw"].get("transport") or {})
+    params.update(overrides or {})
+    r = _load_fit(conf, log)
+    model = SKModel.from_fitter(r["fitter"], source={"config": conf["name"]})
+    _say(f"[transport] {conf['name']}: {model.n_sites} sites, "
+         f"{'spinful' if model.spinful else 'spinless'} model")
+    return P.run(model, "boltzmann.transport", params, progress=lambda f, m="": None)
+
+
+def _plot_transport(result, path):
+    import matplotlib.pyplot as plt
+    import numpy as np
+    views = [v for v in result["views"] if v["type"] == "curve"][:4]
+    fig, axes = plt.subplots(len(views), 1, figsize=(6.5, 2.6 * len(views)), sharex=True)
+    for ax, v in zip(np.atleast_1d(axes), views):
+        for s in v["series"]:
+            ax.plot(v["x"]["values"], s["values"], label=s["name"])
+        ax.set_ylabel(v["y_label"], fontsize=8)
+        ax.set_title(v["title"], fontsize=9)
+        vals = np.concatenate([np.asarray(s["values"], float) for s in v["series"]])
+        if ("S/m" in v["y_label"] or "W/(m" in v["y_label"]) and np.all(vals > 0) and vals.max() > 100 * vals.min():
+            ax.set_yscale("log")
+        if v.get("marker_x") is not None:
+            ax.axvline(v["marker_x"], color="0.6", lw=0.6)
+    np.atleast_1d(axes)[-1].set_xlabel(views[-1]["x"]["label"])
+    np.atleast_1d(axes)[0].legend(fontsize=7)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
+def cmd_transport(conf, args, log):
+    """Boltzmann transport (sigma, Seebeck, kappa_e) of the saved fit with the [transport] inputs; with --compare,
+    the same inputs on the saved fits of other configurations, and one table of all of them."""
+    import json
+
+    import numpy as np
+
+    from skfitter import properties as P
+    over = {}
+    for item in args.set or []:
+        key, _, val = item.partition("=")
+        over[key.strip()] = json.loads(val)
+    confs = [conf] + [load_config(c) for c in (args.compare or [])]
+    rows = []
+    for c in confs:
+        res = _transport_one(c, log, over)
+        out = os.path.join(c["output"], "transport")
+        stem = f"{c['name']}_transport"
+        P.save_result(res, out, stem)
+        _plot_transport(res, os.path.join(out, stem + ".png"))
+        _say(f"  wrote {os.path.join(out, stem)}.json / .png (+ CSV per curve)")
+        for line in res["summary"]:
+            _say(f"    {line[0]}: {line[1]}")
+        d = res["data"]
+        x, T = np.asarray(d["x"], float), np.asarray(d["temperatures"], float)
+        sig, see = np.asarray(d["sigma"], float), np.asarray(d["seebeck"], float)
+        for i in range(len(x)):
+            for j in range(len(T)):
+                rows.append([c["name"], float(x[i]), float(T[j]), float(np.asarray(d["mu"])[i, j]),
+                             *[float(sig[i, j, a, a]) for a in range(3)], *[float(see[i, j, a, a]) * 1e6 for a in range(3)],
+                             float(np.asarray(d["carriers_per_cm3"])[i, j])])
+    if len(confs) > 1:
+        import csv
+        path = os.path.join(conf["output"], "transport", f"{conf['name']}_transport_compare.csv")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh)
+            w.writerow(["fit", "x", "T (K)", "mu (eV)", "sigma_xx (S/m)", "sigma_yy", "sigma_zz", "S_xx (uV/K)",
+                        "S_yy", "S_zz", "carriers (cm-3)"])
+            w.writerows(rows)
+        _say(f"[transport] comparison of {len(confs)} fits: {path}")
+    return 0
+
+
 def cmd_run(conf, args, log):
     cmd_fit(conf, args, log)
     if conf["properties"]:
@@ -1237,7 +1316,7 @@ def cmd_params(_conf, _args, _log):
 
 
 COMMANDS = {"info": cmd_info, "character": cmd_character, "check": cmd_check, "fit": cmd_fit, "bands": cmd_bands,
-            "berry": cmd_berry,
+            "berry": cmd_berry, "transport": cmd_transport,
             "run": cmd_run, "params": cmd_params, "export": cmd_export, "wbcheck": cmd_wbcheck,
             "confidence": cmd_confidence}
 
@@ -1277,6 +1356,12 @@ def build_parser():
     p.add_argument("--only", nargs="+", help="run only these property types (or labels)")
     p.add_argument("--index", nargs="+", type=int, help="run only these [[property]] entries (1 = the first)")
     p.add_argument("--workers", type=int, help="threads over k-point blocks for conductivities (default 1)")
+    p = add("transport", "Boltzmann transport (sigma, Seebeck, kappa_e vs mu or doping, at temperatures) of the saved "
+                         "fit, with the [transport] inputs")
+    p.add_argument("--set", nargs="+", metavar="KEY=JSON", help="override [transport] inputs, e.g. tau=5 "
+                   "'temperatures=[300,600]' 'mesh=[60,60,60]'")
+    p.add_argument("--compare", nargs="+", metavar="CONFIG", help="also these configurations (same inputs) and a "
+                   "comparison table (e.g. pristine and vacancy fits)")
     p = add("run", "fit, then every [[property]]")
     p.add_argument("--workers", type=int, help="threads for the least-squares Jacobian (default 1)")
     p = add("export", "the saved fit as a Wannier90 model (_hr.npz, _hr.dat, _tb.dat, _centres.xyz) + band check")
