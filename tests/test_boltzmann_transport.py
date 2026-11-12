@@ -37,7 +37,7 @@ def cubic():
 
 def test_registered():
     ids = [c.id for c in P.calculators("boltzmann")]
-    assert ids == ["boltzmann.transport"]
+    assert set(ids) == {"boltzmann.transport", "boltzmann.hopping"}
     assert any(f["id"] == "boltzmann" and f["installed"] for f in P.families())
 
 

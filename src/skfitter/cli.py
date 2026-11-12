@@ -998,24 +998,26 @@ def cmd_berry(conf, args, log):
     return _run_properties(conf, r["fitter"], args.only, log, getattr(args, "index", None))
 
 
-def _transport_one(conf, log, overrides=None):
-    """boltzmann.transport on the saved fit of ``conf`` with its [transport] inputs (and ``overrides``)."""
+def _transport_one(conf, log, overrides=None, kind="transport"):
+    """boltzmann.transport (or boltzmann.hopping, kind "hopping") on the saved fit of ``conf`` with its [transport]
+    (or [hopping]) inputs and ``overrides``."""
     from skfitter import properties as P
     from skfitter.model.sk import SKModel
-    params = dict(conf["raw"].get("transport") or {})
+    params = dict(conf["raw"].get(kind) or {})
     params.update(overrides or {})
     r = _load_fit(conf, log)
     model = SKModel.from_fitter(r["fitter"], source={"config": conf["name"]})
-    _say(f"[transport] {conf['name']}: {model.n_sites} sites, "
+    _say(f"[{kind}] {conf['name']}: {model.n_sites} sites, "
          f"{'spinful' if model.spinful else 'spinless'} model")
-    return P.run(model, "boltzmann.transport", params, progress=lambda f, m="": None)
+    return P.run(model, f"boltzmann.{kind}", params, progress=lambda f, m="": None)
 
 
 def _plot_transport(result, path):
     import matplotlib.pyplot as plt
     import numpy as np
     views = [v for v in result["views"] if v["type"] == "curve"][:4]
-    fig, axes = plt.subplots(len(views), 1, figsize=(6.5, 2.6 * len(views)), sharex=True)
+    same_x = len({v["x"]["label"] for v in views}) == 1
+    fig, axes = plt.subplots(len(views), 1, figsize=(6.5, 2.6 * len(views)), sharex=same_x)
     for ax, v in zip(np.atleast_1d(axes), views):
         for s in v["series"]:
             ax.plot(v["x"]["values"], s["values"], label=s["name"])
@@ -1026,7 +1028,9 @@ def _plot_transport(result, path):
             ax.set_yscale("log")
         if v.get("marker_x") is not None:
             ax.axvline(v["marker_x"], color="0.6", lw=0.6)
-    np.atleast_1d(axes)[-1].set_xlabel(views[-1]["x"]["label"])
+    for ax, v in zip(np.atleast_1d(axes), views):
+        if not same_x or v is views[-1]:
+            ax.set_xlabel(v["x"]["label"], fontsize=8)
     np.atleast_1d(axes)[0].legend(fontsize=7)
     fig.tight_layout()
     fig.savefig(path, dpi=150)
@@ -1045,12 +1049,13 @@ def cmd_transport(conf, args, log):
     for item in args.set or []:
         key, _, val = item.partition("=")
         over[key.strip()] = json.loads(val)
+    kind = "hopping" if getattr(args, "hopping", False) else "transport"
     confs = [conf] + [load_config(c) for c in (args.compare or [])]
     rows = []
     for c in confs:
-        res = _transport_one(c, log, over)
-        out = os.path.join(c["output"], "transport")
-        stem = f"{c['name']}_transport"
+        res = _transport_one(c, log, over, kind)
+        out = os.path.join(c["output"], kind)
+        stem = f"{c['name']}_{kind}"
         P.save_result(res, out, stem)
         _plot_transport(res, os.path.join(out, stem + ".png"))
         _say(f"  wrote {os.path.join(out, stem)}.json / .png (+ CSV per curve)")
@@ -1061,20 +1066,29 @@ def cmd_transport(conf, args, log):
         sig, see = np.asarray(d["sigma"], float), np.asarray(d["seebeck"], float)
         for i in range(len(x)):
             for j in range(len(T)):
+                if kind == "hopping":
+                    rows.append([c["name"], float(x[i]), float(T[j]), float(np.asarray(d["mu"])[i, j]),
+                                 *[float(sig[i, j, a, a]) for a in range(3)], float(see[i, j]) * 1e6,
+                                 float(np.asarray(d["electrons_in_states"])[i, j])])
+                    continue
                 rows.append([c["name"], float(x[i]), float(T[j]), float(np.asarray(d["mu"])[i, j]),
                              *[float(sig[i, j, a, a]) for a in range(3)], *[float(see[i, j, a, a]) * 1e6 for a in range(3)],
                              float(np.asarray(d["carriers_per_cm3"])[i, j]),
                              float(np.asarray(d["electrons_per_cm3"])[i, j]), float(np.asarray(d["holes_per_cm3"])[i, j])])
     if len(confs) > 1:
         import csv
-        path = os.path.join(conf["output"], "transport", f"{conf['name']}_transport_compare.csv")
+        path = os.path.join(conf["output"], kind, f"{conf['name']}_{kind}_compare.csv")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh)
-            w.writerow(["fit", "x", "T (K)", "mu (eV)", "sigma_xx (S/m)", "sigma_yy", "sigma_zz", "S_xx (uV/K)",
-                        "S_yy", "S_zz", "carriers (cm-3)", "electrons (cm-3)", "holes (cm-3)"])
+            if kind == "hopping":
+                w.writerow(["fit", "x", "T (K)", "mu (eV)", "sigma_xx (S/m)", "sigma_yy", "sigma_zz",
+                            "S estimate (uV/K)", "electrons in the hopping states (per cell)"])
+            else:
+                w.writerow(["fit", "x", "T (K)", "mu (eV)", "sigma_xx (S/m)", "sigma_yy", "sigma_zz", "S_xx (uV/K)",
+                            "S_yy", "S_zz", "carriers (cm-3)", "electrons (cm-3)", "holes (cm-3)"])
             w.writerows(rows)
-        _say(f"[transport] comparison of {len(confs)} fits: {path}")
+        _say(f"[{kind}] comparison of {len(confs)} fits: {path}")
     return 0
 
 
@@ -1363,6 +1377,8 @@ def build_parser():
                    "'temperatures=[300,600]' 'mesh=[60,60,60]'")
     p.add_argument("--compare", nargs="+", metavar="CONFIG", help="also these configurations (same inputs) and a "
                    "comparison table (e.g. pristine and vacancy fits)")
+    p.add_argument("--hopping", action="store_true", help="hopping transport between localised states "
+                   "(boltzmann.hopping) with the [hopping] inputs, instead of band transport; writes out/hopping/")
     p = add("run", "fit, then every [[property]]")
     p.add_argument("--workers", type=int, help="threads for the least-squares Jacobian (default 1)")
     p = add("export", "the saved fit as a Wannier90 model (_hr.npz, _hr.dat, _tb.dat, _centres.xyz) + band check")
