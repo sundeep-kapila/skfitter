@@ -89,3 +89,19 @@ def test_wiedemann_franz(cubic):
 def test_unknown_input(cubic):
     with pytest.raises(ValueError):
         P.run(cubic, "boltzmann.transport", {"tau_fs": 5})
+
+
+def test_intrinsic_mu_in_a_gap():
+    """A gapped two-band toy (mirror-symmetric bands): at zero doping μ sits mid-gap with electrons = holes, even when
+    both are ~1e-25 per cell (a plain Σ f − N0 would leave μ anywhere in the gap); heavier holes push μ up."""
+    from skfitter.properties.boltzmann.transport import carrier_split, mu_for_doping
+    x = np.linspace(-1, 1, 400)
+    lo, hi = -1.5 - 0.3 * x ** 2, 1.5 + 0.3 * x ** 2                 # gap 3 eV, same curvature
+    E = np.stack([lo, hi], axis=1)
+    mu = mu_for_doping(E, [0.0], [300.0], 2, len(x), 2.0, -4.0, 4.0, n_occ=1)[0, 0]
+    assert abs(mu) < 1e-6
+    net, ne, nh = carrier_split(E, [mu], [300.0], 2, len(x), 2.0, n_occ=1)[:, 0, 0]
+    assert 0 < ne < 1e-20 and ne == pytest.approx(nh, rel=1e-6)
+    E2 = np.stack([-1.5 - 0.1 * x ** 2, hi], axis=1)                 # flatter (heavier) valence band
+    mu2 = mu_for_doping(E2, [0.0], [300.0], 2, len(x), 2.0, -4.0, 4.0, n_occ=1)[0, 0]
+    assert mu2 > 0.0

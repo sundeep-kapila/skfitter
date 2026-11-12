@@ -1063,7 +1063,8 @@ def cmd_transport(conf, args, log):
             for j in range(len(T)):
                 rows.append([c["name"], float(x[i]), float(T[j]), float(np.asarray(d["mu"])[i, j]),
                              *[float(sig[i, j, a, a]) for a in range(3)], *[float(see[i, j, a, a]) * 1e6 for a in range(3)],
-                             float(np.asarray(d["carriers_per_cm3"])[i, j])])
+                             float(np.asarray(d["carriers_per_cm3"])[i, j]),
+                             float(np.asarray(d["electrons_per_cm3"])[i, j]), float(np.asarray(d["holes_per_cm3"])[i, j])])
     if len(confs) > 1:
         import csv
         path = os.path.join(conf["output"], "transport", f"{conf['name']}_transport_compare.csv")
@@ -1071,7 +1072,7 @@ def cmd_transport(conf, args, log):
         with open(path, "w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh)
             w.writerow(["fit", "x", "T (K)", "mu (eV)", "sigma_xx (S/m)", "sigma_yy", "sigma_zz", "S_xx (uV/K)",
-                        "S_yy", "S_zz", "carriers (cm-3)"])
+                        "S_yy", "S_zz", "carriers (cm-3)", "electrons (cm-3)", "holes (cm-3)"])
             w.writerows(rows)
         _say(f"[transport] comparison of {len(confs)} fits: {path}")
     return 0

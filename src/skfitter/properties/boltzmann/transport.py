@@ -112,26 +112,47 @@ def coefficients(L0, L1, L2, T):
     return L0, S, kappa, L2 / Tm
 
 
-def carriers(E, mu, T, g, n_k, N0):
-    """Added electrons per cell n(μ, T) = g/N_k Σ f(E_nk − μ) − N0 (n_mu, n_T)."""
-    e = np.sort(E.reshape(-1))
-    out = np.zeros((len(mu), len(T)))
+def _fermi(x):
+    """f(x) = 1/(e^x + 1) without loss of precision far from 0 (e^-x for large x, 1 - e^x for very negative x)."""
+    x = np.asarray(x, float)
+    ex = np.exp(-np.abs(x))
+    return np.where(x > 0, ex / (1.0 + ex), 1.0 / (1.0 + ex))
+
+
+def carrier_split(E, mu, T, g, n_k, N0, n_occ=None):
+    """(net added electrons, electrons, holes) per cell, each (n_mu, n_T). With ``n_occ`` (a gapped model: the bands
+    below the gap) the electrons are counted in the bands above and the holes, Σ (1 − f) = Σ f(−x), in the bands
+    below, so a μ deep in the gap keeps its tiny intrinsic densities (a plain Σ f − N0 cancels to round-off,
+    ~1e-15 per cell); otherwise net = g/N_k Σ f − N0 and the split is not defined (nan)."""
+    out = np.zeros((3, len(mu), len(T)))
+    E = np.asarray(E, float).reshape(-1, np.asarray(E).shape[-1])
     for j, t in enumerate(T):
         kT = KB_EV * t
         for i, m in enumerate(mu):
-            out[i, j] = g * np.sum(0.5 * (1.0 - np.tanh(np.clip(0.5 * (e - m) / kT, -300, 300)))) / n_k - N0
+            if n_occ:
+                ne = g * np.sum(_fermi((E[:, n_occ:] - m) / kT)) / n_k
+                nh = g * np.sum(_fermi(-(E[:, :n_occ] - m) / kT)) / n_k
+                out[:, i, j] = (ne - nh, ne, nh)
+            else:
+                out[:, i, j] = (g * np.sum(_fermi((E - m) / kT)) / n_k - N0, np.nan, np.nan)
     return out
 
 
-def mu_for_doping(E, dopings, T, g, n_k, N0, lo, hi):
-    """μ (n_dop, n_T) giving the added electrons per cell ``dopings`` (bisection in [lo, hi] eV)."""
+def carriers(E, mu, T, g, n_k, N0, n_occ=None):
+    """Added electrons per cell n(μ, T) (n_mu, n_T): see carrier_split."""
+    return carrier_split(E, mu, T, g, n_k, N0, n_occ)[0]
+
+
+def mu_for_doping(E, dopings, T, g, n_k, N0, lo, hi, n_occ=None):
+    """μ (n_dop, n_T) giving the added electrons per cell ``dopings`` (bisection in [lo, hi] eV). Doping 0 in a gapped
+    model gives the intrinsic μ (electrons = holes)."""
     out = np.zeros((len(dopings), len(T)))
     for j, t in enumerate(T):
         for i, d in enumerate(dopings):
             a, b = lo, hi
             for _ in range(80):
                 m = 0.5 * (a + b)
-                if carriers(E, [m], [t], g, n_k, N0)[0, 0] < d:
+                if carriers(E, [m], [t], g, n_k, N0, n_occ)[0, 0] < d:
                     a = m
                 else:
                     b = m
@@ -172,14 +193,17 @@ class BoltzmannTransport(Calculator):
         return Cost(n, D, n * seconds_per_k(D, 3))
 
     def _neutral(self, ctx, model, E, n_k, g, p):
-        """Electrons per cell at neutrality: g × occupied bands (insulator) or the count below E_F = 0 (metal)."""
+        """(electrons per cell at neutrality, how, n_occ): g × occupied bands with n_occ when the mesh has a gap above
+        them (insulator), or the count below E_F = 0 and None (metal)."""
         if p["n_occupied"]:
-            return g * int(p["n_occupied"]), "given"
+            n = int(p["n_occupied"])
+            return g * n, "given", (n if E[:, n - 1].max() < E[:, n].min() else None)
         try:
             from ..core.select import occupied
-            return g * occupied(model, 0, ctx.kernel), "gap at E_F"
+            n = occupied(model, 0, ctx.kernel)
+            return g * n, "gap at E_F", (n if n < E.shape[1] and E[:, n - 1].max() < E[:, n].min() else None)
         except ValueError:
-            return g * np.sum(E < 0.0) / n_k, "metal: states below E_F = 0"
+            return g * np.sum(E < 0.0) / n_k, "metal: states below E_F = 0", None
 
     def run(self, ctx, model, p):
         K = ctx.kernel
@@ -205,7 +229,7 @@ class BoltzmannTransport(Calculator):
             ctx.check()
         E = np.concatenate(Es)
         v = np.concatenate(vs)
-        N0, how = self._neutral(ctx, model, E, n_k, g, p)
+        N0, how, n_occ = self._neutral(ctx, model, E, n_k, g, p)
 
         # chemical potentials
         if p["against"] == "mu":
@@ -215,7 +239,7 @@ class BoltzmannTransport(Calculator):
         else:
             dop = np.asarray(p["doping"], float)
             per_cell = dop * volume * 1e-24 if p["doping_unit"] == "cm3" else dop
-            mus = mu_for_doping(E, per_cell, T, g, n_k, N0, E.min() - 1.0, E.max() + 1.0)
+            mus = mu_for_doping(E, per_cell, T, g, n_k, N0, E.min() - 1.0, E.max() + 1.0, n_occ)
             x_vals = dop
             x_label = "doping (" + ("cm⁻³" if p["doping_unit"] == "cm3" else "electrons / cell") + ", + = electrons)"
         kT_max = KB_EV * T.max()
@@ -232,9 +256,11 @@ class BoltzmannTransport(Calculator):
             L0, L1, L2 = onsager(grid, tdf, mus[:, j], [t], tau_s, volume, n_k, g)
             s_, S_, k_, K_ = coefficients(L0, L1, L2, [t])
             sig[:, j], see[:, j], kap[:, j], Kc[:, j] = s_[:, 0], S_[:, 0], k_[:, 0], K_[:, 0]
-        ncar = np.array([[carriers(E, [mus[i, j]], [T[j]], g, n_k, N0)[0, 0] for j in range(len(T))]
-                         for i in range(n_x)])
+        split = np.array([[carrier_split(E, [mus[i, j]], [T[j]], g, n_k, N0, n_occ)[:, 0, 0] for j in range(len(T))]
+                          for i in range(n_x)])                                    # (n_x, n_T, 3)
+        ncar = split[..., 0]
         per_cm3 = ncar / (volume * 1e-24)
+        elec_cm3, hole_cm3 = split[..., 1] / (volume * 1e-24), split[..., 2] / (volume * 1e-24)
 
         comp = p["component"]
         name = "av" if comp == "average" else comp
@@ -257,9 +283,10 @@ class BoltzmannTransport(Calculator):
                       "μ − E_F (eV)")
         i0 = int(np.argmin(np.abs(x_vals)))
         res.table("At " + ("μ = E_F" if p["against"] == "mu" else f"doping {x_vals[i0]:g}"),
-                  ["T (K)", "μ (eV)", "σ (S/m)", "S (μV/K)", "κ_e (W/m/K)", "carriers (cm⁻³)"],
+                  ["T (K)", "μ (eV)", "σ (S/m)", "S (μV/K)", "κ_e (W/m/K)", "carriers (cm⁻³)", "electrons (cm⁻³)",
+                   "holes (cm⁻³)"],
                   [[float(t), float(mus[i0, j]), float(sc[i0, j]), float(Sc[i0, j]), float(kc[i0, j]),
-                    float(per_cm3[i0, j])] for j, t in enumerate(T)])
+                    float(per_cm3[i0, j]), float(elec_cm3[i0, j]), float(hole_cm3[i0, j])] for j, t in enumerate(T)])
         res.summary = [("k-mesh", f"{nk[0]}×{nk[1]}×{nk[2]} ({n_k} points), τ = {p['tau']:g} fs"),
                        ("temperatures", ", ".join(f"{t:g}" for t in T) + " K"),
                        ("neutral electrons per cell", f"{N0:g} ({how})"),
@@ -270,6 +297,7 @@ class BoltzmannTransport(Calculator):
         if p["against"] == "doping":
             res.notes.append("Rigid band: the doping only moves μ; the bands are those of the model.")
         res.data = {"x": x_vals, "mu": mus, "temperatures": T, "sigma": sig, "seebeck": see, "kappa_e": kap,
-                    "K": Kc, "carriers_per_cell": ncar, "carriers_per_cm3": per_cm3, "tdf_grid": grid,
+                    "K": Kc, "carriers_per_cell": ncar, "carriers_per_cm3": per_cm3,
+                    "electrons_per_cm3": elec_cm3, "holes_per_cm3": hole_cm3, "tdf_grid": grid,
                     "tdf": tdf * g / (volume * n_k), "neutral_electrons": N0}
         return res
