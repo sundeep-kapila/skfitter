@@ -134,6 +134,22 @@ class _Tree:
         return dst
 
 
+def _projwfc_twin(archive: str, explicit: dict) -> dict:
+    """A named spin-up projwfc file (*_up) brings its spin-down twin (*_down) when the archive has one; a
+    non-collinear run's projwfc is named *_up alone and stays so."""
+    pw = str(explicit.get("projwfc") or "")
+    if not pw.endswith("_up") or "projwfc_down" in explicit:
+        return explicit
+    twin = pw[:-3] + "_down"
+    try:
+        with zipfile.ZipFile(archive) as z:
+            if twin in z.namelist():
+                return dict(explicit, projwfc_down=twin)
+    except (zipfile.BadZipFile, OSError):
+        pass
+    return explicit
+
+
 def resolve(archive: str, code: str, cache_root: str, *, need=(), want=(), spin: bool = False,
             explicit=None, label: str = "[dft]") -> dict:
     """{role: path} of the files of `archive` for `code` ('espresso' or 'vasp'), unpacked into the cache. need: roles
@@ -145,9 +161,7 @@ def resolve(archive: str, code: str, cache_root: str, *, need=(), want=(), spin:
     if not os.path.isfile(archive):
         raise ArchiveError(f"{label} archive: file not found: {archive}")
     explicit = dict(explicit or {})
-    pw = str(explicit.get("projwfc") or "")
-    if pw.endswith("_up") and "projwfc_down" not in explicit:     # a named spin-up projwfc file: its spin-down twin
-        explicit["projwfc_down"] = pw[:-3] + "_down"
+    explicit = _projwfc_twin(archive, explicit)
     digest = _sha1(archive)
     folder = os.path.join(cache_root, CACHE, digest[:16])
     os.makedirs(folder, exist_ok=True)

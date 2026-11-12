@@ -105,3 +105,16 @@ def test_intrinsic_mu_in_a_gap():
     E2 = np.stack([-1.5 - 0.1 * x ** 2, hi], axis=1)                 # flatter (heavier) valence band
     mu2 = mu_for_doping(E2, [0.0], [300.0], 2, len(x), 2.0, -4.0, 4.0, n_occ=1)[0, 0]
     assert mu2 > 0.0
+
+
+
+def test_projwfc_twin_only_when_present(tmp_path):
+    """A named *_up projwfc brings its *_down twin only if the archive has it (SOC runs have *_up alone)."""
+    import zipfile
+    from skfitter.dft_archive import _projwfc_twin
+    for members, expect in ((["r/x_projwfc_up"], None), (["r/x_projwfc_up", "r/x_projwfc_down"], "r/x_projwfc_down")):
+        zp = tmp_path / f"a{len(members)}.zip"
+        with zipfile.ZipFile(zp, "w") as z:
+            for m in members:
+                z.writestr(m, "x")
+        assert _projwfc_twin(str(zp), {"projwfc": "r/x_projwfc_up"}).get("projwfc_down") == expect
