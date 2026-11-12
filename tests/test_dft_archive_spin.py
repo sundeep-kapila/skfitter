@@ -303,7 +303,7 @@ def test_kpoints_rebuilt_from_vasprun(tmp_path):
            + "</varray></kpoints></modeling>")
     (tmp_path / "vasprun.xml").write_text(xml)
     out = A.kpoints_from_vasprun(str(tmp_path / "vasprun.xml"), str(tmp_path / "KPOINTS"))
-    text = open(out).read()
+    text = open(out, encoding="utf-8").read()
     assert "Line-mode" in text and text.count("Γ") == 1 and "K1" in text and "K2" in text
     kp = parse_kpoints_file(out)
     assert kp["npts"] == 4 and len(kp["segments"]) == 2

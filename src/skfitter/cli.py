@@ -915,9 +915,14 @@ class _KProgress:
 
     @staticmethod
     def _out(text):
-        out = sys.__stdout__ or sys.stdout          # the run's own output is captured into the log; this is not
-        out.write(text + "\n")
-        out.flush()
+        for out in (sys.__stdout__, sys.stdout):    # the run's own output is captured into the log; this is not
+            try:
+                if out is not None:
+                    out.write(text + "\n")
+                    out.flush()
+                    return
+            except (OSError, ValueError):
+                continue
 
 
 class _Progress:
@@ -938,10 +943,16 @@ class _Progress:
             self.next += self.step
         el = now - self.t0
         left = el * (1.0 - frac) / frac if frac > 0.01 else float("nan")
-        out = sys.__stdout__ or sys.stdout          # the run's own output is captured into the log; this is not
-        out.write(f"  {100 * frac:5.1f}%  elapsed {_hms(el)}" + ("" if left != left else f", about {_hms(left)} left")
-                  + f"  ({time.strftime('%H:%M')})\n")
-        out.flush()
+        text = (f"  {100 * frac:5.1f}%  elapsed {_hms(el)}" + ("" if left != left else f", about {_hms(left)} left")
+                + f"  ({time.strftime('%H:%M')})\n")
+        for out in (sys.__stdout__, sys.stdout):    # the run's own output is captured into the log; this is not
+            try:                                    # (sys.__stdout__ can be an invalid handle on Windows, e.g. pytest)
+                if out is not None:
+                    out.write(text)
+                    out.flush()
+                    return
+            except (OSError, ValueError):
+                continue
 
 
 def _hms(sec):
