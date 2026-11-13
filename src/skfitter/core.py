@@ -40,6 +40,27 @@ def get_element_valency_new(elem):
     elif 13 <= group <= 18: return group - 10
     return 'N/A'
 
+def normalise_extra_sites(extra_sites):
+    """[(label, [f1, f2, f3]), ...] from {label: [[...], ...]} (or such a list); labels must not be elements."""
+    if not extra_sites:
+        return []
+    from pymatgen.core import Element
+    items = extra_sites.items() if isinstance(extra_sites, dict) else [(lab, [f]) for lab, f in extra_sites]
+    out = []
+    for label, coords in items:
+        label = str(label)
+        try:
+            Element(label)
+            is_element = True
+        except (ValueError, KeyError):
+            is_element = False
+        if is_element or not label[:1].isupper():
+            raise ValueError(f"extra_sites: label {label!r} must not be an element symbol (use e.g. 'X')")
+        arr = np.asarray(coords, float).reshape(-1, 3)
+        out.extend((label, [float(c) for c in f]) for f in arr)
+    return out
+
+
 def get_valence_orbitals_from_Z(atomic_number):
     Z = atomic_number
     if Z <= 2 or Z in [3, 4, 11, 12, 19, 20, 37, 38, 55, 56, 87, 88]:
@@ -1644,7 +1665,7 @@ class SKFitter:
                  symprec=1e-3, fit_eta=True, fixed_eta=2.5, include_soc=None, non_orthogonal=False,
                  use_fast_model=True, dft_code="vasp", qe_xml_path=None, qe_bands_input=None, qe_scf_path=None,
                  moment_signs=None, hopping_mode="decay", onsite_mixing=None, moment_directions=None,
-                 soc_orbitals=None):
+                 soc_orbitals=None, extra_sites=None):
         """
         magnetic_orbitals: {element: [...]} - what carries the exchange splitting: orbital families ('s', 'p', 'd', 'f';
                       one delta_spin_<El>_<family> for the whole shell) and/or symmetry subshells of the element's
@@ -1669,6 +1690,13 @@ class SKFitter:
                       'shell': an independent integral per neighbour shell, V_n (keys v_<type>_<n>, n = 0 for the
                       nearest shell); no eta is fitted. Off the fitted bond lengths (strain) V_n is scaled by
                       (r_n/r)^eta with the fixed eta (fixed_eta).
+        extra_sites:  {label: [[f1, f2, f3], ...]} - basis sites that are not atoms of the DFT run (fractional
+                      coordinates of its cell), e.g. {'X': [...]} at the empty oxygen sites of a vacancy supercell:
+                      an orbital centred in the vacancy (as empty spheres in LMTO, floating basis functions of F
+                      centres, interstitial quasi-atoms of electrides). Their orbitals are set by orbital_config[label];
+                      they carry no electrons of their own (N_e of the model is unchanged), no moment, and their own
+                      on-site energies and two-centre integrals (v_X_s-Ni_d_sds_0, ...). The label must not be an
+                      element symbol (a pymatgen dummy species; 'X' by convention).
         moment_signs: the direction (+1 / -1) of the magnetic moment of every site, for the exchange splitting
                       δ(site) = sign × delta_spin_<element>_<family> (or _<subshell>, see magnetic_orbitals). None:
                       from the signs of the VASP MAGMOM, or of the site moments in the pw.x SCF output (Quantum ESPRESSO)
@@ -1726,6 +1754,7 @@ class SKFitter:
         self._magmom = None                    # the initial moments of the DFT run (VASP MAGMOM), if known
         self._magmom_vec = None                # their vectors (non-collinear runs), if known
 
+        self.extra_sites = normalise_extra_sites(extra_sites)
         self._setup_structure_and_symmetry(include_soc)
         self._setup_orbital_basis(orbital_config)
         errs = check_magnetic_orbitals(self.magnetic_orbitals,
@@ -1882,6 +1911,8 @@ class SKFitter:
             self._magmom = self._vasp_site_moments(vrun, dft_soc)
             self._magmom_vec = self._vasp_site_moments(vrun, dft_soc, vectors=True) if dft_soc else None
 
+        self.n_dft_sites = len(self.structure)
+        self._add_extra_sites()
         self.lattice_vectors = self.structure.lattice.matrix
 
         if include_soc is not None:
@@ -1900,6 +1931,27 @@ class SKFitter:
         spacegroup_num = getattr(sym_dataset, "number", sym_dataset["number"] if isinstance(sym_dataset, dict) else "N/A")
 
         print(f"[INFO] Crystal Spacegroup: {self.spacegroup} (No. {spacegroup_num})")
+
+    def _add_extra_sites(self):
+        """Append the extra (non-atomic) basis sites after the DFT atoms: pymatgen dummy species, no moment."""
+        if not self.extra_sites:
+            return
+        from pymatgen.core import DummySpecies
+        n0 = len(self.structure)
+        for label, frac in self.extra_sites:
+            self.structure.append(DummySpecies(label), frac, coords_are_cartesian=False)
+        n_new = len(self.structure) - n0
+        if self._magmom is not None:
+            self._magmom = list(self._magmom) + [0.0] * n_new
+        if self._magmom_vec is not None:
+            self._magmom_vec = list(self._magmom_vec) + [np.zeros(3)] * n_new
+        too_close = [(i, j) for i in range(n0, len(self.structure)) for j in range(len(self.structure))
+                     if j != i and self.structure.get_distance(i, j) < 0.5]
+        if too_close:
+            raise ValueError("extra_sites: site(s) closer than 0.5 A to another site: "
+                             + ", ".join(f"{self.structure[i].specie.symbol}{i + 1}-{j + 1}" for i, j in too_close[:5]))
+        labels = sorted({lab for lab, _ in self.extra_sites})
+        print(f"[INFO] Extra basis sites (no atom, no electrons): {n_new} ({', '.join(labels)})")
 
     def _setup_orbital_basis(self, orbital_config):
         self.site_orbitals = []
@@ -2215,6 +2267,8 @@ class SKFitter:
         else:
             nelect = 0.0
             for i, site in enumerate(self.structure):
+                if i >= getattr(self, "n_dft_sites", len(self.structure)):
+                    continue                       # extra (non-atomic) sites bring no electrons
                 elem = site.specie.element if hasattr(site.specie, 'element') else site.specie
                 orbs = self.site_orbitals[i]
                 group = getattr(elem, 'group', 0)

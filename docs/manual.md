@@ -197,6 +197,7 @@ or `scissor`.
 | `model_states_only` | `false` | fit only the DFT states with at least half their weight on the model's orbitals (needs the projections; non-magnetic, non-collinear and collinear magnetic data); the window is rebuilt from those states at every k-point |
 | `scissor` | 0 | shift of the DFT conduction bands (eV) before the fit |
 | `onsite_mixing` | none | `true` or a list of elements: on-site couplings between groups allowed by the site symmetry |
+| `extra_sites` | none | basis sites that are not atoms of the DFT run, `{ X = [[f1, f2, f3], ...] }` (fractional coordinates of the DFT cell): e.g. an orbital centred in each oxygen vacancy of a supercell, for electrons trapped in the vacancy (as empty spheres in LMTO, the floating basis functions of F centres or the interstitial quasi-atoms of electrides). Give their orbitals under `orbitals` (`X = ["s"]`). They bring no electrons and no moment; they get their own on-site energies (`e_orbit<n>_X_s`, one per symmetry class) and integrals (`v_X_s-Ni_deg_sds_0`, `v_Ni_s-X_s_sss_0`, `v_X_s-X_s_sss_0`, ...). The label must not be an element symbol; `X` by convention. Add their states to `bands_above` when the window covers every state of the model |
 
 Orbital names: `s`, `s*`, `p`, `px`/`py`/`pz`, `pxy`, `d`, `d_t2g`/`d_eg`, `dz2`/`d_e1`/`d_e2`, `f`, `f_a2u`/`f_t1u`/`f_t2u`
 and the other f groups. A split must be allowed by the site symmetry; SKFitter checks it and says which groups mix.

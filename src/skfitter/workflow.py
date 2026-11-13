@@ -972,6 +972,8 @@ def config_signature(cfg: dict) -> str:
         keep["hopping_mode"] = cfg["hopping_mode"]
     if cfg.get("soc_orbitals"):                              # likewise: only when given
         keep["soc_orbitals"] = cfg["soc_orbitals"]
+    if cfg.get("extra_sites"):
+        keep["extra_sites"] = cfg["extra_sites"]
     return json.dumps(keep, sort_keys=True, default=str)
 
 
@@ -1141,6 +1143,7 @@ def _make_fitter(cfg: dict, project_dir: str):
         hopping_mode=cfg.get("hopping_mode") or "decay",
         onsite_mixing=cfg.get("onsite_mixing") or None,
         soc_orbitals={k: list(v) for k, v in cfg["soc_orbitals"].items()} if cfg.get("soc_orbitals") else None,
+        extra_sites=cfg.get("extra_sites") or None,
     )
 
 

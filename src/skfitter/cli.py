@@ -34,6 +34,7 @@ MODEL_KEYS = {
     "soc": "include_soc", "overlap": "non_orthogonal", "electrons": "tb_nelect",
     "fit_eta": "fit_eta", "eta": "fixed_eta", "symprec": "symprec", "model_states_only": "model_states_only",
     "scissor": "scissor", "onsite_mixing": "onsite_mixing", "soc_orbitals": "soc_orbitals",
+    "extra_sites": "extra_sites",
 }
 MODEL_DEFAULTS = {"magnetic_orbitals": {}, "n_bands_below": 4, "n_bands_above": 4, "n_neighbors": 3,
                   "hopping_mode": "decay", "include_soc": False, "non_orthogonal": False, "tb_nelect": None,
