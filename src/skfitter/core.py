@@ -3031,7 +3031,12 @@ class SKFitter:
 
         n_sh = max([len(v) for v in self._pair_shells().values()] or [1]) if self._shell_mode() else 1
         shells = list(range(n_sh))
-        A = np.zeros((len(keys), nb, N, N))
+        # per bond only its (site i x site j) block, padded to the largest site; the blocks are scattered into the
+        # N x N Bloch matrix by a sparse map (a dense (keys, bonds, N, N) array grows as N^2 x bonds: 16 GB for a
+        # 58-atom supercell)
+        dims = [int(sum(self.SUB_ORBITALS[o]['dim'] for o in self.site_orbitals[s])) for s in range(len(self.structure))]
+        P = max(dims) if dims else 1
+        A = np.zeros((len(keys), nb, P, P))
         for ik, key in enumerate(keys):
             unit = {f"{k}_{n}": 0.0 for k in keys for n in range(len(shells))}
             unit.update(unit_eta)
@@ -3041,16 +3046,27 @@ class SKFitter:
                 i, j = bond['i'], bond['j']
                 elem_i = self.structure[i].specie.symbol
                 elem_j = self.structure[j].specie.symbol
-                loc_i = self.site_offsets[i]
+                loc_i = 0
                 for sub1 in self.site_orbitals[i]:
                     d1 = self.SUB_ORBITALS[sub1]['dim']
-                    loc_j = self.site_offsets[j]
+                    loc_j = 0
                     for sub2 in self.site_orbitals[j]:
                         d2 = self.SUB_ORBITALS[sub2]['dim']
                         A[ik, ib, loc_i:loc_i + d1, loc_j:loc_j + d2] += self._get_submatrix_hopping(
                             elem_i, sub1, elem_j, sub2, bond['d_vec'], unit)
                         loc_j += d2
                     loc_i += d1
+        from scipy.sparse import csr_matrix
+        rows, cols = [], []
+        for ib, bond in enumerate(bonds):
+            i, j = bond['i'], bond['j']
+            oi, oj = self.site_offsets[i], self.site_offsets[j]
+            for a in range(dims[i]):
+                for b in range(dims[j]):
+                    rows.append(ib * P * P + a * P + b)
+                    cols.append((oi + a) * N + (oj + b))
+        scatter = csr_matrix((np.ones(len(rows)), (np.asarray(rows, int), np.asarray(cols, int))),
+                             shape=(max(nb, 1) * P * P, N * N))
 
         static_keys = self._get_unique_onsite_keys()      # on-site energies, lambda_*, delta_spin_*
         L = np.zeros((len(static_keys), D, D), dtype=complex)
@@ -3066,7 +3082,7 @@ class SKFitter:
 
         self._fast = {
             "sig": sig, "N": N, "D": D, "nb": nb, "keys": keys,
-            "A2": A.reshape(len(keys), nb, N * N),
+            "A2": A.reshape(len(keys), nb, P * P), "scatter": scatter,
             "eta_names": [f"eta_{b}" for b in bond_types],
             "eta_s_names": [f"eta_s_{b}" for b in bond_types],
             "static_keys": static_keys, "L": L,
@@ -3109,13 +3125,19 @@ class SKFitter:
             return v0[:, None] * fm["ratio"][None, :] ** eta[:, None]
         return np.repeat(v0[:, None], fm["nb"], axis=1)
 
+    def _fast_bloch(self, W, phase):
+        """sum over bonds of phase[k, b] * (sum_key W[key, b] A[key, b]) placed in the N x N matrix: (n_k, N, N)."""
+        fm = self._fast
+        T = np.einsum('kb,kbm->bm', W, fm["A2"])                     # (n_bonds, P*P)
+        C = (phase[:, :, None] * T[None]).reshape(phase.shape[0], -1)
+        return np.asarray(fm["scatter"].T.dot(C.T)).T.reshape(-1, fm["N"], fm["N"])
+
     def _fast_H_S(self, params, phase, need_S=False):
         """Batched H(k) (and S(k)) for the Bloch phases `phase` of shape (n_k, n_bonds)."""
         fm = self._fast
         N, D = fm["N"], fm["D"]
 
-        T = np.einsum('kb,kbm->bm', self._fast_weights(params), fm["A2"])
-        H0 = (phase @ T).reshape(-1, N, N)
+        H0 = self._fast_bloch(self._fast_weights(params), phase)
         if D == N:
             H = H0
         else:                                             # spin-doubled: same hopping in both blocks
@@ -3129,8 +3151,7 @@ class SKFitter:
 
         S = None
         if need_S:
-            Ts = np.einsum('kb,kbm->bm', self._fast_weights(params, overlap=True), fm["A2"])
-            S0 = (phase @ Ts).reshape(-1, N, N) + np.eye(N)
+            S0 = self._fast_bloch(self._fast_weights(params, overlap=True), phase) + np.eye(N)
             S0 = 0.5 * (S0 + S0.conj().transpose(0, 2, 1))
             if D == N:
                 S = S0
@@ -3145,8 +3166,7 @@ class SKFitter:
     def _overlap_min_eig(self, params, phase):
         """Smallest eigenvalue of the overlap matrix S(k) (spin-free part) at every k of `phase`."""
         fm = self._fast
-        Ts = np.einsum('kb,kbm->bm', self._fast_weights(params, overlap=True), fm["A2"])
-        S0 = (phase @ Ts).reshape(-1, fm["N"], fm["N"]) + np.eye(fm["N"])
+        S0 = self._fast_bloch(self._fast_weights(params, overlap=True), phase) + np.eye(fm["N"])
         return np.linalg.eigvalsh(0.5 * (S0 + S0.conj().transpose(0, 2, 1)))[:, 0]
 
     def overlap_conditioning(self, params=None, n_random=256, seed=0):
@@ -3160,7 +3180,7 @@ class SKFitter:
         q = np.random.default_rng(seed).random((int(n_random), 3)) @ rec
         out = {"path": float(self._overlap_min_eig(params, fm["phase_full"]).min())}
         d_vec = np.array([b['d_vec'] for b in self.neighbor_list], dtype=float).reshape(-1, 3)
-        if d_vec.shape[0] == fm["A2"].shape[1]:           # bonds of the fast model: vectorised over the random k
+        if d_vec.shape[0] == fm["nb"]:           # bonds of the fast model: vectorised over the random k
             out["bz"] = float(self._overlap_min_eig(params, np.exp(1j * (q @ d_vec.T))).min())
         else:
             out["bz"] = float(min(np.linalg.eigvalsh(self.build_overlap_matrix(k, params)).min() for k in q))
