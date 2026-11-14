@@ -27,7 +27,7 @@ WORKFLOW = """
 """.split()
 STRUCTURE = ["neighbour_view", "param_map", "structure_view"]
 CORE = ["SKFitter", "normalise_extra_sites", "migrate_legacy_keys", "has_legacy_hoppings", "convert_legacy_hoppings",
-        "neighbour_pairs", "pair_shell_distances", "exchange_key",
+        "neighbour_pairs", "pair_shell_distances", "exchange_key", "parse_integral_key", "shell_index",
         # 1.1.1: site classes with moments, exchange per class
         "magnetic_site_classes", "snap_moments", "class_exchange_key", "global_exchange_key", "expand_global_exchange",
         "normalise_site_classes", "normalise_exchange", "read_vasp_outcar_moments", "DEFAULT_MOMENT_TOL",
@@ -35,8 +35,9 @@ CORE = ["SKFitter", "normalise_extra_sites", "migrate_legacy_keys", "has_legacy_
 # SKFitter methods used by PRAYOG (prayog_tb/sk.py on a SKFitter made with __new__, the server) and the CLI
 SKFITTER_METHODS = ["convert_legacy_params", "build_hamiltonian", "_get_param_keys", "_get_submatrix_hopping",
                     "_pair_shells", "_kpath_pieces", "_get_kpath_segments", "split_start", "load_optimised_params",
-                    "read_param_file", "site_class_table", "class_moments", "class_start"]
-PARAMS = ["bundled_sets", "all_sets", "summary", "load_file", "save_file", "starting_values", "preview",
+                    "read_param_file", "site_class_table", "class_moments", "class_start",
+                    "_compute_tb_bands", "_param_vec_to_dict"]
+PARAMS = ["bundled_sets", "all_sets", "model_environment", "summary", "load_file", "save_file", "starting_values", "preview",
           "import_files", "empty_set", "edit_onsite", "ParamSetError", "Z_OF"]
 MODEL = ["SKModel", "TBModel", "load_model", "model_from_dict", "MODEL_SUFFIX", "SK_FORMAT", "TB_FORMAT"]
 WANNIER = ["export", "read_hr", "write_hr", "write_tb", "write_centres", "write_npz", "write_report", "compare_bands"]
@@ -55,6 +56,14 @@ SIGNATURES = {
     ("core", "magnetic_site_classes"): ["structure", "moments", "symprec", "moment_tol"],
     ("workflow", "update_sidecar"): ["project_dir", "seed"],
     ("params", "all_sets"): ["enabled_only"],
+    # PRAYOG phase-b-labels (92e9e8e)
+    ("core", "parse_integral_key"): ["key"],
+    ("core", "shell_index"): ["shells", "r"],
+    ("params", "model_environment"): ["lattice", "symbols", "frac", "eq_map", "orbital_config", "d0", "n_neighbors",
+                                      "fit_eta", "fixed_eta", "non_orthogonal", "centres", "hopping_mode",
+                                      "shell_distances", "pair_shells"],
+    ("params", "starting_values"): ["data", "env", "keys", "fallback_initial", "fallback_bounds", "nist_atoms",
+                                    "below_ef"],
 }
 
 
@@ -131,3 +140,22 @@ def test_skfitter_made_with_new():
     h = f._get_submatrix_hopping("Fe", "s", "Fe", "s", np.array([1.5, 1.5, 1.5]), {"v_Fe_s-Fe_s_sss_0": -1.0,
                                                                                     "eta_Fe_s-Fe_s_sss": 2.0})
     assert h.shape == (1, 1)
+
+
+def test_integral_keys_and_shell_index():
+    """PRAYOG's web labels parse integral names with core.parse_integral_key and mirror core.shell_index (the shell of
+    a bond = the nearest shell distance of its element pair): pin both."""
+    from skfitter.core import SKFitter, parse_integral_key, shell_index
+    assert parse_integral_key("v_Ni_s-O_p_sps_1") == {"pre": "v", "el1": "Ni", "tag1": "s", "el2": "O", "tag2": "p",
+                                                      "label": "sps", "shell": 1, "btype": "Ni_s-O_p_sps",
+                                                      "pair": "Ni-O"}
+    k = parse_integral_key("s_Ni_deg-Ni_dt2g_dds_0")
+    assert (k["pre"], k["tag1"], k["tag2"], k["shell"], k["pair"]) == ("s", "deg", "dt2g", 0, "Ni-Ni")
+    assert parse_integral_key("e_orbit0_Ni_s") is None
+    shells = [2.0, 2.9, 3.5]
+    assert shell_index(shells, 2.0004) == (0, 2.0)
+    assert shell_index(shells, 2.95) == (1, 2.9)            # nearest shell, no tolerance window
+    assert shell_index(shells, 4.2) == (2, 3.5)             # beyond the last shell: the last one
+    for m in ("_compute_tb_bands", "_param_vec_to_dict"):
+        assert list(inspect.signature(getattr(SKFitter, m)).parameters)[1:] == (["params"] if m == "_compute_tb_bands"
+                                                                                else ["param_vec"])
