@@ -974,6 +974,13 @@ def config_signature(cfg: dict) -> str:
         keep["soc_orbitals"] = cfg["soc_orbitals"]
     if cfg.get("extra_sites"):
         keep["extra_sites"] = cfg["extra_sites"]
+    for k, default in (("site_classes", "structure"), ("exchange", "global")):   # 1.1.1: only when not the default
+        if (cfg.get(k) or default) != default:
+            keep[k] = cfg[k]
+    if (cfg.get("site_classes") or "structure") != "structure":
+        for k in ("moment_tol", "site_moments"):
+            if cfg.get(k) not in (None, ""):
+                keep[k] = cfg[k]
     return json.dumps(keep, sort_keys=True, default=str)
 
 
@@ -1144,6 +1151,10 @@ def _make_fitter(cfg: dict, project_dir: str):
         onsite_mixing=cfg.get("onsite_mixing") or None,
         soc_orbitals={k: list(v) for k, v in cfg["soc_orbitals"].items()} if cfg.get("soc_orbitals") else None,
         extra_sites=cfg.get("extra_sites") or None,
+        site_classes=cfg.get("site_classes") or "structure",
+        exchange=cfg.get("exchange") or "global",
+        moment_tol=float(cfg["moment_tol"]) if cfg.get("moment_tol") not in (None, "") else 0.05,
+        site_moments=cfg.get("site_moments") or None,
     )
 
 
@@ -1161,8 +1172,59 @@ def describe_fitter(fitter) -> dict:
             "tb_nelect": float(fitter.tb_nelect), "n_neighbors": int(fitter.n_neighbors),
             "n_pairs": len(fitter.neighbor_list),
             **({"moments": moments_text(fitter)} if moments_text(fitter) else {}),
+            **({"site_classes": site_class_rows(fitter)}
+               if getattr(fitter, "site_classes", "structure") == "magnetic" else {}),
+            "exchange": getattr(fitter, "exchange", "global"),
         },
     }
+
+
+# model options added in 1.1.1 ([model] keys, their allowed values and defaults; the defaults give 1.1.0's model)
+MODEL_OPTIONS = {
+    "site_classes": {"values": ("structure", "magnetic"), "default": "structure"},
+    "exchange": {"values": ("global", "class"), "default": "global"},
+    "moment_tol": {"type": "float", "default": 0.05, "unit": "μB"},
+    "site_moments": {"type": "list of float (one per DFT site) or null", "default": None, "unit": "μB"},
+}
+
+
+def site_class_rows(fitter) -> list:
+    """The site classes of a model built with site_classes = 'magnetic': one row per class with its element, sites
+    (0-based), moments (μB) and the class the structure alone would give (fitter.site_class_table)."""
+    if not hasattr(fitter, "site_class_table"):
+        return []
+    return fitter.site_class_table()
+
+
+def _ranges(idx) -> str:
+    """'9-12, 14' from 0-based indices (printed 1-based, as the site numbers of the DFT run)."""
+    idx = sorted(int(i) + 1 for i in idx)
+    out, start = [], None
+    for a, b in zip(idx, idx[1:] + [None]):
+        start = a if start is None else start
+        if b != a + 1:
+            out.append(f"{start}" if start == a else f"{start}-{a}")
+            start = None
+    return ", ".join(out)
+
+
+def site_class_lines(fitter) -> list:
+    """Text lines on the site classes for skfitter info / character --suggest (site_classes = 'magnetic')."""
+    if getattr(fitter, "site_classes", "structure") != "magnetic":
+        return []
+    info = getattr(fitter, "magnetic_classes", None) or {}
+    rows = site_class_rows(fitter)
+    n_struct = len(set(getattr(fitter, "structure_eq_site_map", None) or [r["structure_class"] for r in rows]))
+    grp = f"uni {info['uni_number']}, type {info['msg_type']}" if info.get("uni_number") else info.get("source", "")
+    lines = [f"magnetic ({grp}; moments from {info.get('moment_source', '?')}, tolerance "
+             f"{getattr(fitter, 'moment_tol', 0.05):g} μB): {len(rows)} classes ({n_struct} from the structure alone); "
+             f"exchange {getattr(fitter, 'exchange', 'global')}"]
+    for r in rows:
+        ms = sorted({round(m, 2) for m in r["moments"]})
+        mtxt = ", ".join(f"{m:+.2f}" for m in ms) + " μB" if any(abs(m) > 0 for m in ms) else "no moment"
+        split = "" if r["structure_class"] == r["class"] else f" (split from orbit{r['structure_class']})"
+        lines.append(f"{r['element']} orbit{r['class']}: sites {_ranges(r['sites'])} ({mtxt}){split}")
+    return lines
 
 
 def moments_text(fitter) -> str:

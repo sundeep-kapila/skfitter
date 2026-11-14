@@ -34,7 +34,8 @@ MODEL_KEYS = {
     "soc": "include_soc", "overlap": "non_orthogonal", "electrons": "tb_nelect",
     "fit_eta": "fit_eta", "eta": "fixed_eta", "symprec": "symprec", "model_states_only": "model_states_only",
     "scissor": "scissor", "onsite_mixing": "onsite_mixing", "soc_orbitals": "soc_orbitals",
-    "extra_sites": "extra_sites",
+    "extra_sites": "extra_sites", "site_classes": "site_classes", "exchange": "exchange",
+    "moment_tol": "moment_tol", "site_moments": "site_moments",
 }
 MODEL_DEFAULTS = {"magnetic_orbitals": {}, "n_bands_below": 4, "n_bands_above": 4, "n_neighbors": 3,
                   "hopping_mode": "decay", "include_soc": False, "non_orthogonal": False, "tb_nelect": None,
@@ -171,6 +172,10 @@ def load_config(path: str) -> dict:
         raise ConfigError("[model] orbitals is required, e.g. orbitals = { Mo = [\"d\"], S = [\"p\"] }")
     if model["hopping_mode"] not in ("decay", "shell"):
         raise ConfigError("[model] hopping must be 'decay' or 'shell'")
+    if str(model.get("site_classes", "structure")).lower() not in ("structure", "magnetic"):
+        raise ConfigError("[model] site_classes must be 'structure' or 'magnetic'")
+    if str(model.get("exchange", "global")).lower() not in ("global", "class"):
+        raise ConfigError("[model] exchange must be 'global' or 'class'")
     fit = dict(raw.get("fit") or {})
     opts = {"method": "ls", "n_starts": 8, "refine_max_nfev": 300, "seed": 0}
     for key in list(fit):
@@ -316,6 +321,7 @@ def _starting_values(conf, fitter, dft, log):
     the previous fit does not have; its bounds are widened to include them), and last [fit.fix]."""
     from skfitter import params as SP
     from skfitter import workflow as J
+    from skfitter.core import expand_global_exchange as sk_expand
     st = conf["start"]
     keys = fitter._get_param_keys()
     sets = SP.bundled_sets()
@@ -353,6 +359,9 @@ def _starting_values(conf, fitter, dft, log):
                 bounds[k], init[k] = (min(lo, v), max(hi, v)), v
                 n += 1
         log(f"[skfitter] {n} of {len(keys)} starting values from {os.path.basename(st['from'])}")
+    # global exchange keys (delta_spin_<El>_<x>) in [fit.initial] / [fit.bounds] / [fit.fix] fill every class
+    # (exchange = 'class': delta_spin_orbit<n>_<El>_<x>)
+    st = {**st, **{part: sk_expand(st[part], keys) for part in ("initial", "bounds", "fix")}}
     unknown = [k for k in list(st["initial"]) + list(st["bounds"]) + list(st["fix"]) if k not in keys]
     if unknown:
         raise ConfigError("[fit] parameter(s) not in this model: " + ", ".join(sorted(set(unknown)))
@@ -491,6 +500,8 @@ def cmd_info(conf, args, log):
          f"N_e(TB) = {d['tb_nelect']:g}" + (f", moments {d['moments']}" if d.get("moments") else ""))
     for i, (pair, sh) in enumerate(sorted(f._pair_shells().items())):      # shells per element pair (0 = nearest)
         _say(("Shells    " if i == 0 else "          ") + f"{pair}: " + ", ".join(f"{n}: {r:.4f} Å" for n, r in enumerate(sh)))
+    for i, line in enumerate(J.site_class_lines(f)):          # site_classes = 'magnetic'
+        _say(("Classes   " if i == 0 else "          ") + line)
     _say(f"Fit       {d['n_target_bands']} bands x {d['nk']} k-points")
     if args.params:
         _say("\nParameters (initial, bounds of the start set):")
@@ -641,6 +652,12 @@ def _suggest_orbitals(conf, args, dft, log):
              "the model's orbitals) left out, as in the fit")
     _say(f"  weight the model's orbitals cannot carry: {r['missing_average']:.3f} (weighted average per state), of "
          f"which {r['unassigned_average']:.3f} is on no atomic orbital (projection spilling)")
+    cls_lines = J.site_class_lines(f0)                  # site_classes = 'magnetic': the classes with their moments
+    if cls_lines:
+        r["site_classes"] = J.site_class_rows(f0)
+        _say("  site classes: " + cls_lines[0])
+        for line in cls_lines[1:]:
+            _say("    " + line)
     if r.get("extra_sites"):
         _say("  extra sites: " + ", ".join(f"{lab} {' '.join(o)}" for lab, o in r["extra_sites"].items())
              + " (not atoms: no DFT projections, their weight is in the unassigned part; kept as they are)")
@@ -853,6 +870,11 @@ def cmd_check(conf, args, log):
     with J.captured(log):
         _adopt_mix_basis(f, params, settings, os.path.basename(src))
     keys = f._get_param_keys()
+    filled = f.class_start(params)            # site classes / exchange per class: from the coarser fit, same bands
+    if filled:
+        params = {**params, **filled}
+        log(f"[skfitter] {len(filled)} per-class parameters from the classes / global exchange of "
+            f"{os.path.basename(src)} (site_classes / exchange)")
     missing = [k for k in keys if k not in params]
     if missing:
         raise ConfigError(f"{os.path.basename(src)} lacks {len(missing)} parameters of this model "

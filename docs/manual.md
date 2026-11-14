@@ -197,6 +197,10 @@ or `scissor`.
 | `model_states_only` | `false` | fit only the DFT states with at least half their weight on the model's orbitals (needs the projections; non-magnetic, non-collinear and collinear magnetic data); the window is rebuilt from those states at every k-point |
 | `scissor` | 0 | shift of the DFT conduction bands (eV) before the fit |
 | `onsite_mixing` | none | `true` or a list of elements: on-site couplings between groups allowed by the site symmetry |
+| `site_classes` | `"structure"` | how sites are grouped into classes (one on-site energy per class): `"structure"` from the crystal alone (as before 1.1.1); `"magnetic"` from the magnetic space group with the site moments, so that sites with different moment sizes, or the unequal sublattices of a ferrimagnet, get their own classes (see below) |
+| `exchange` | `"global"` | `"global"`: one exchange splitting `delta_spin_<El>_<x>` for every site of the element; `"class"`: one per site class, `delta_spin_orbit<n>_<El>_<x>` |
+| `moment_tol` | 0.05 | moments (μB) closer than this count as equal when sites are classed (`site_classes = "magnetic"`) |
+| `site_moments` | from DFT | the moment (μB) of every DFT site for `site_classes = "magnetic"` (default: the pw.x SCF output, last "Magnetic moment per site" block; VASP: OUTCAR next to vasprun.xml, else MAGMOM) |
 | `extra_sites` | none | basis sites that are not atoms of the DFT run, `{ X = [[f1, f2, f3], ...] }` (fractional coordinates of the DFT cell): e.g. an orbital centred in each oxygen vacancy of a supercell, for electrons trapped in the vacancy (as empty spheres in LMTO, the floating basis functions of F centres or the interstitial quasi-atoms of electrides). Give their orbitals under `orbitals` (`X = ["s"]`). They bring no electrons and no moment; they get their own on-site energies (`e_orbit<n>_X_s`, one per symmetry class) and integrals (`v_X_s-Ni_deg_sds_0`, `v_Ni_s-X_s_sss_0`, `v_X_s-X_s_sss_0`, ...). The label must not be an element symbol; `X` by convention. Add their states to `bands_above` when the window covers every state of the model |
 
 Extra sites, for example one s orbital in each of two oxygen vacancies of a NiO supercell (the label `X` and the
@@ -212,6 +216,49 @@ bands_above = 2              # the two vacancy states, when the window would oth
 `skfitter info` lists the extra sites with the atoms (and their shells: `v_Ni_s-X_s_sss_0`, ...). They have no DFT
 projections: `skfitter character --suggest` leaves their orbitals out of the ranking (their weight is part of the
 unassigned weight), keeps them in the suggested `orbitals` line and lists them as `extra sites`.
+
+#### Magnetic site classes and the exchange per class
+
+By default the classes of equivalent sites come from the crystal structure alone (pymatgen / spglib without moments),
+and every site of a magnetic element has the same exchange splitting Δ (with the sign of its moment). That is right
+for a ferromagnet and for an antiferromagnet whose up and down sites are equivalent, but not for a ferrimagnet or a
+defect cell in which the moments differ from site to site. `site_classes = "magnetic"` classes the sites with the
+operations of the magnetic space group (spglib, the collinear site moments): a plain operation joins two sites with
+the same moment, an operation combined with time reversal two sites with opposite moments. So the up and down
+partners of an antiferromagnet stay one class (one on-site energy, Δ with opposite signs), while sites with different
+moment sizes, or sublattices that no operation relates, become classes of their own. Moments are compared to
+`moment_tol` (0.05 μB), so numerical noise does not split classes. Extra sites carry no moment. `exchange = "class"`
+then gives every class its own Δ: `delta_spin_orbit<n>_<El>_<x>` (n = the class, as in `e_orbit<n>`; x = the family
+or subshell of `magnetic_orbitals`). Values given for the global names (`delta_spin_Ni_d_eg`) in `start_from`,
+`[fit.initial]`, `[fit.bounds]` and `[fit.fix]` apply to every class; a class split off by the moments starts at the
+values of the class it came from (`e_orbit24_*` from `e_orbit8_*`), so the first evaluation reproduces the
+moment-blind fit exactly. A spin-polarised run whose up and down bands coincide (a compensated antiferromagnet) is
+fitted with a magnetic model (both channels, with exchange) when `site_classes = "magnetic"`; before, such data gave
+a non-magnetic model. `skfitter info` and `character --suggest` list the classes with their moments; the fit file's
+settings record `site_classes`, `exchange` and the class map, and a fit made with other settings is not loaded.
+
+Example, NiO with 18.75% O vacancies (2×2×2 conventional AFM-II supercell, PBE+U): the cell is ferrimagnetic
+(0.47 μB per cell). The four Ni at 9–12 carry +1.22 μB and the four at 25–28 −1.06 μB, but the structure alone puts
+them in one class with one Δ, so every model level near E_F is an exact up/down pair while the DFT levels are
+single (gap errors 100%). With
+
+```toml
+[model]
+orbitals = { Ni = ["s", "d_t2g", "d_eg", "p"], O = ["p"], X = ["s"] }
+magnetic_orbitals = { Ni = ["s", "d_t2g", "d_eg"] }
+extra_sites = { X = [[0.25, 0.0, 0.0], [0.75, 0.5, 0.5], [0.25, 0.5, 0.5], [0.75, 0.0, 0.5], [0.25, 0.0, 0.5], [0.75, 0.5, 0.0]] }
+site_classes = "magnetic"
+exchange = "class"
+
+[fit]
+start_from = "out_vac19_u_xp/nio_vac19_u_xp_fit.json"    # a moment-blind fit: global delta_spin_* fill every class
+```
+
+`skfitter info` lists 24 classes instead of 12 (`Ni orbit8: sites 9-12 (+1.22 μB)`, `Ni orbit24: sites 25-28
+(-1.06 μB) (split from orbit8)`; no operation with time reversal, so the up and down sublattices separate) and 36
+exchange parameters. In the compensated 3% V_O cell the up and down sites stay paired in every class; the AFM-II
+order along [111] lowers the vacancy's cubic site symmetry, so a few classes of the structure split (e.g. the two Ni
+on the [111] axis through the vacancy from the six other second neighbours).
 
 Orbital names: `s`, `s*`, `p`, `px`/`py`/`pz`, `pxy`, `d`, `d_t2g`/`d_eg`, `dz2`/`d_e1`/`d_e2`, `f`, `f_a2u`/`f_t1u`/`f_t2u`
 and the other f groups. A split must be allowed by the site symmetry; SKFitter checks it and says which groups mix.
@@ -232,7 +279,8 @@ of every pair). With `hopping = "decay"`, `_0` is V₀ at the pair's nearest bon
 `eta_<El1>_<orbital1>-<El2>_<orbital2>_<integral>` its exponent. Overlaps are `s_...` and `eta_s_...`. On-site
 energies are `e_orbit<n>_<El>_<orbital>` (n = the equivalence class of the site), spin–orbit couplings
 `lambda_<El>_<family>`, or per subshell block `lambda_<El>_<orbital>` (inside one group, e.g. `lambda_Ir_d_t2g`) and
-`lambda_<El>_<orbital1>_<orbital2>` (between two, names sorted, e.g. `lambda_Ir_d_eg_d_t2g`), and exchange splittings `delta_spin_<El>_<orbital>`.
+`lambda_<El>_<orbital1>_<orbital2>` (between two, names sorted, e.g. `lambda_Ir_d_eg_d_t2g`), and exchange splittings `delta_spin_<El>_<orbital>`, or per site class `delta_spin_orbit<n>_<El>_<orbital>`
+(`exchange = "class"`).
 
 Fits saved before version 1.0.0rc5 used one integral per orbital pair for all element pairs (`v_dds_0`,
 `v_pz.dz2.s_1`, shells counted over the whole cell). `start_from`, `skfitter check` and model files read them and

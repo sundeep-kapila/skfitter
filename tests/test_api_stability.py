@@ -22,11 +22,22 @@ WORKFLOW = """
     free_parameter_rows get_skfitter is_rare_earth kpath_fractional kpath_points load_fit_job magnetic_possible
     model_env nearest_kpoint orbital_character orbital_warning param_group prepare_project project_sources
     projection_weights property_label property_tag run_fit_job run_property sk_tables suggest_orbitals
-    validate_orbital_config
+    validate_orbital_config update_sidecar read_sidecar starting_values fit_rmse default_bound default_initial
+    config_from_settings param_group config_signature MODEL_OPTIONS site_class_rows site_class_lines
 """.split()
 STRUCTURE = ["neighbour_view", "param_map", "structure_view"]
-CORE = ["SKFitter", "normalise_extra_sites", "migrate_legacy_keys", "has_legacy_hoppings", "convert_legacy_hoppings"]
-SKFITTER_METHODS = ["convert_legacy_params", "build_hamiltonian", "_get_param_keys"]
+CORE = ["SKFitter", "normalise_extra_sites", "migrate_legacy_keys", "has_legacy_hoppings", "convert_legacy_hoppings",
+        "neighbour_pairs", "pair_shell_distances", "exchange_key",
+        # 1.1.1: site classes with moments, exchange per class
+        "magnetic_site_classes", "snap_moments", "class_exchange_key", "global_exchange_key", "expand_global_exchange",
+        "normalise_site_classes", "normalise_exchange", "read_vasp_outcar_moments", "DEFAULT_MOMENT_TOL",
+        "SITE_CLASS_MODES", "EXCHANGE_MODES"]
+# SKFitter methods used by PRAYOG (prayog_tb/sk.py on a SKFitter made with __new__, the server) and the CLI
+SKFITTER_METHODS = ["convert_legacy_params", "build_hamiltonian", "_get_param_keys", "_get_submatrix_hopping",
+                    "_pair_shells", "_kpath_pieces", "_get_kpath_segments", "split_start", "load_optimised_params",
+                    "read_param_file", "site_class_table", "class_moments", "class_start"]
+PARAMS = ["bundled_sets", "all_sets", "summary", "load_file", "save_file", "starting_values", "preview",
+          "import_files", "empty_set", "edit_onsite", "ParamSetError", "Z_OF"]
 MODEL = ["SKModel", "TBModel", "load_model", "model_from_dict", "MODEL_SUFFIX", "SK_FORMAT", "TB_FORMAT"]
 WANNIER = ["export", "read_hr", "write_hr", "write_tb", "write_centres", "write_npz", "write_report", "compare_bands"]
 CONFIDENCE = ["report", "summary_lines"]
@@ -40,17 +51,22 @@ SIGNATURES = {
     ("workflow", "suggest_orbitals"): ["dft", "indices", "orbital_config", "cutoff", "fermi_weight", "fermi_window",
                                        "electrons_per_state", "min_model_weight", "projected_shells", "extra_sites"],
     ("structure", "neighbour_view"): ["meta", "cfg"],
+    ("core", "SKFitter"): ["site_classes", "exchange", "moment_tol", "site_moments", "moment_signs", "extra_sites"],
+    ("core", "magnetic_site_classes"): ["structure", "moments", "symprec", "moment_tol"],
+    ("workflow", "update_sidecar"): ["project_dir", "seed"],
+    ("params", "all_sets"): ["enabled_only"],
 }
 
 
 def _mods():
-    from skfitter import confidence, core, model, structure, wannier, workflow
+    from skfitter import confidence, core, model, params, structure, wannier, workflow
     return {"workflow": workflow, "structure": structure, "core": core, "model": model, "wannier": wannier,
-            "confidence": confidence}
+            "confidence": confidence, "params": params}
 
 
 @pytest.mark.parametrize("module, names", [("workflow", WORKFLOW), ("structure", STRUCTURE), ("core", CORE),
-                                           ("model", MODEL), ("wannier", WANNIER), ("confidence", CONFIDENCE)])
+                                           ("model", MODEL), ("wannier", WANNIER), ("confidence", CONFIDENCE),
+                                           ("params", PARAMS)])
 def test_names_exist(module, names):
     mod = _mods()[module]
     missing = [n for n in names if not hasattr(mod, n)]
@@ -90,3 +106,28 @@ def test_no_transport_in_skfitter():
     assert "transport" not in COMMANDS
     with pytest.raises(ImportError):
         import skfitter.properties.boltzmann  # noqa: F401
+
+
+def test_skfitter_made_with_new():
+    """prayog_tb.sk builds an SKFitter with object.__new__ and sets these attributes only (no site_classes /
+    exchange): on-site blocks from build_hamiltonian, hoppings from _get_submatrix_hopping. A per-class exchange
+    (delta_spin_orbit<n>_* keys) must still be applied, read from the parameter names."""
+    import numpy as np
+    from pymatgen.core import Lattice, Structure
+    from skfitter.core import SKFitter
+    f = object.__new__(SKFitter)
+    f.structure = Structure(Lattice.cubic(3.0), ["Fe", "Fe"], [[0, 0, 0], [0.5, 0.5, 0.5]])
+    f.site_orbitals = [["s"], ["s"]]
+    f.site_offsets, f.site_dims, f.base_dim, f.total_dim = [0, 1], [1, 1], 2, 4
+    f.eq_site_map = [0, 1]                       # two classes (e.g. a ferrimagnet's sublattices)
+    f.soc, f.is_magnetic, f.non_orthogonal = False, True, False
+    f.n_neighbors, f.d0, f.hopping_mode, f.shell_distances = 1, 2.598, "decay", []
+    f.pair_shells, f.cutoff_radius = {"Fe-Fe": [2.598]}, 2.7
+    f.site_moment_signs, f.site_moment_dirs = [1, -1], None
+    f.neighbor_list, f.onsite_mix_terms, f.soc_orbitals = [], None, None
+    p = {"e_orbit0_Fe_s": 0.0, "e_orbit1_Fe_s": 0.0, "delta_spin_orbit0_Fe_s": 2.0, "delta_spin_orbit1_Fe_s": 1.0}
+    e = np.linalg.eigvalsh(f.build_hamiltonian(np.zeros(3), p))
+    assert np.allclose(e, [-1.0, -0.5, 0.5, 1.0])
+    h = f._get_submatrix_hopping("Fe", "s", "Fe", "s", np.array([1.5, 1.5, 1.5]), {"v_Fe_s-Fe_s_sss_0": -1.0,
+                                                                                    "eta_Fe_s-Fe_s_sss": 2.0})
+    assert h.shape == (1, 1)

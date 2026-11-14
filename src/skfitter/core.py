@@ -986,12 +986,193 @@ def magnetic_orbitals_from_params(params):
     out = {}
     for k in params or {}:
         if k.startswith("delta_spin_"):
+            k = global_exchange_key(k) or k                     # per-class keys name the same orbitals
             elem, _, x = k[len("delta_spin_"):].partition("_")
             if elem and x:
                 out.setdefault(elem, [])
                 if x not in out[elem]:
                     out[elem].append(x)
     return out
+
+
+# -- site classes with magnetic moments, exchange splitting per class (1.1.1) ----------------------------------------
+SITE_CLASS_MODES = ("structure", "magnetic")
+EXCHANGE_MODES = ("global", "class")
+DEFAULT_MOMENT_TOL = 0.05          # μB: moments closer than this are taken as equal when sites are classed
+_CLASS_DELTA = re.compile(r"^delta_spin_orbit(\d+)_([A-Z][a-z]?)_(.+)$")
+
+
+def normalise_site_classes(value):
+    """'structure' (default: classes from the crystal alone, as before 1.1.1) or 'magnetic' (moments included)."""
+    v = "structure" if value in (None, "", False) else str(value).strip().lower()
+    if v not in SITE_CLASS_MODES:
+        raise ValueError(f"site_classes must be 'structure' or 'magnetic', not {value!r}")
+    return v
+
+
+def normalise_exchange(value):
+    """'global' (default: one delta_spin_<El>_<x> for every site) or 'class' (one per site class)."""
+    v = "global" if value in (None, "", False) else str(value).strip().lower()
+    if v not in EXCHANGE_MODES:
+        raise ValueError(f"exchange must be 'global' or 'class', not {value!r}")
+    return v
+
+
+def class_exchange_key(elem, sub, magnetic_orbitals, eq):
+    """The per-class exchange parameter delta_spin_orbit<eq>_<El>_<x> of subshell ``sub`` (x as in exchange_key)."""
+    key = exchange_key(elem, sub, magnetic_orbitals)
+    if key is None:
+        return None
+    return f"delta_spin_orbit{int(eq)}_{elem}_{key[len(f'delta_spin_{elem}_'):]}"
+
+
+def global_exchange_key(key):
+    """delta_spin_<El>_<x> of a per-class key delta_spin_orbit<n>_<El>_<x> (None for any other key)."""
+    m = _CLASS_DELTA.match(str(key))
+    return f"delta_spin_{m.group(2)}_{m.group(3)}" if m else None
+
+
+def expand_global_exchange(values, keys):
+    """``values`` (initial values, bounds or fixed values by parameter name) with every global delta_spin_<El>_<x>
+    that is not one of ``keys`` given to each per-class key delta_spin_orbit<n>_<El>_<x> of ``keys`` instead (a
+    class key named explicitly wins). So start_from, [fit.initial], [fit.bounds] and [fit.fix] written for the global
+    exchange fill (or fix) every class."""
+    keys = list(keys)
+    have = set(keys)
+    out = {}
+    for k, v in values.items():
+        if k in have or not str(k).startswith("delta_spin_") or global_exchange_key(k) is not None:
+            out[k] = v
+            continue
+        cls = [c for c in keys if global_exchange_key(c) == k]
+        if not cls:
+            out[k] = v                     # not this model's: left for the caller to report
+            continue
+        for c in cls:
+            if c not in values:
+                out[c] = v
+    return out
+
+
+def snap_moments(symbols, moments, tol=DEFAULT_MOMENT_TOL):
+    """Moments with numerical noise removed, for classing sites: per element, sizes |m| within ``tol`` of each other
+    (chained) are replaced by their mean, sizes below ``tol`` by 0; signs kept."""
+    m = np.array([0.0 if v is None else float(v) for v in moments], float)
+    out = np.zeros_like(m)
+    tol = float(tol)
+    for el in sorted(set(symbols)):
+        idx = [i for i, s in enumerate(symbols) if s == el]
+        order = sorted(idx, key=lambda i: abs(m[i]))
+        groups, cur = [], []
+        for i in order:
+            if cur and abs(m[i]) - abs(m[cur[-1]]) > tol:
+                groups.append(cur)
+                cur = []
+            cur.append(i)
+        if cur:
+            groups.append(cur)
+        for g in groups:
+            size = float(np.mean([abs(m[i]) for i in g]))
+            for i in g:
+                out[i] = 0.0 if size < tol else np.sign(m[i]) * size
+    return out
+
+
+def magnetic_site_classes(structure, moments, symprec=1e-3, moment_tol=DEFAULT_MOMENT_TOL):
+    """Classes of equivalent sites with collinear moments ``moments`` (μB, one per site; extra sites 0).
+
+    The operations are those of the magnetic space group (spglib get_magnetic_symmetry_dataset on the moments after
+    snap_moments): a unitary operation joins two sites with the same moment, an operation combined with time
+    reversal two sites with opposite moments, so antiferromagnetic up / down partners stay one class (their exchange
+    has opposite signs) while sites with different moment sizes, or a ferrimagnet's unequal sublattices, are split.
+    Every operation is checked on every site (position and moment) before it is used. Returns {'equivalent': [class
+    representative = smallest index of the class, per site], 'moments': the snapped moments, 'n_operations',
+    'n_antiunitary', 'uni_number', 'msg_type', 'source'}."""
+    import spglib
+    symbols = [site.specie.symbol for site in structure]
+    snapped = snap_moments(symbols, moments, moment_tol)
+    types = {s: i + 1 for i, s in enumerate(sorted(set(symbols)))}
+    numbers = [types[s] for s in symbols]
+    frac = np.asarray(structure.frac_coords, float)
+    lat = np.asarray(structure.lattice.matrix, float)
+    cell = (lat, frac, numbers, snapped)
+    info = {"uni_number": None, "msg_type": None, "source": "spglib magnetic"}
+    ops = None
+    try:
+        ds = spglib.get_magnetic_symmetry_dataset(cell, symprec=symprec, mag_symprec=max(float(moment_tol), 1e-6))
+    except Exception:  # noqa: BLE001 - old spglib or a failure: fall back below
+        ds = None
+    if ds is not None:
+        get = (lambda k: ds[k]) if isinstance(ds, dict) else (lambda k: getattr(ds, k))
+        ops = list(zip(get("rotations"), get("translations"), get("time_reversals")))
+        info["uni_number"], info["msg_type"] = int(get("uni_number")), int(get("msg_type"))
+    if not ops:                    # the space group's operations, each with and without time reversal
+        sym = spglib.get_symmetry((lat, frac, numbers), symprec=symprec) or {}
+        rots, trans = sym.get("rotations", [np.eye(3, dtype=int)]), sym.get("translations", [np.zeros(3)])
+        ops = [(r, t, tr) for r, t in zip(rots, trans) for tr in (0, 1)]
+        info["source"] = "space group, moments checked"
+    tol_f = max(10 * symprec, 1e-4)
+    tol_m = max(float(moment_tol), 1e-6)
+    n = len(structure)
+    parent = list(range(n))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    used = anti = 0
+    for R, t, tr in ops:
+        img = frac @ np.asarray(R, float).T + np.asarray(t, float)
+        perm = []
+        for i in range(n):
+            d = frac - img[i]
+            d -= np.round(d)
+            cand = [j for j in np.flatnonzero(np.abs(d).max(axis=1) < tol_f) if numbers[j] == numbers[i]]
+            want = -snapped[i] if int(tr) else snapped[i]
+            cand = [j for j in cand if abs(snapped[j] - want) < tol_m]
+            if len(cand) != 1:
+                break
+            perm.append(int(cand[0]))
+        if len(perm) != n:
+            continue
+        used += 1
+        anti += int(bool(int(tr)))
+        for i, j in enumerate(perm):
+            a, b = find(i), find(j)
+            if a != b:
+                parent[max(a, b)] = min(a, b)
+    rep = {}
+    for i in range(n):
+        rep.setdefault(find(i), i)
+    info.update({"equivalent": [rep[find(i)] for i in range(n)], "moments": [float(v) for v in snapped],
+                 "n_operations": used, "n_antiunitary": anti})
+    return info
+
+
+def read_vasp_outcar_moments(path, n_sites=None):
+    """The 'tot' column of the last 'magnetization (x)' block of a VASP OUTCAR (the converged site moments), or None."""
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError:
+        return None
+    blocks = list(re.finditer(r"magnetization \(x\)\s*\n(.*?)\n\s*-+\s*\n\s*tot", text, re.S))
+    if not blocks:
+        return None
+    rows = {}
+    for line in blocks[-1].group(1).splitlines():
+        parts = line.split()
+        if parts and parts[0].isdigit():
+            try:
+                rows[int(parts[0])] = float(parts[-1])
+            except ValueError:
+                pass
+    n = max(rows) if rows and n_sites is None else n_sites
+    if not rows or sorted(rows) != list(range(1, (n or 0) + 1)):
+        return None
+    return [rows[i] for i in range(1, n + 1)]
 
 
 def soc_key(elem, sub_a, sub_b, soc_orbitals):
@@ -1665,7 +1846,8 @@ class SKFitter:
                  symprec=1e-3, fit_eta=True, fixed_eta=2.5, include_soc=None, non_orthogonal=False,
                  use_fast_model=True, dft_code="vasp", qe_xml_path=None, qe_bands_input=None, qe_scf_path=None,
                  moment_signs=None, hopping_mode="decay", onsite_mixing=None, moment_directions=None,
-                 soc_orbitals=None, extra_sites=None):
+                 soc_orbitals=None, extra_sites=None, site_classes=None, exchange=None,
+                 moment_tol=DEFAULT_MOMENT_TOL, site_moments=None):
         """
         magnetic_orbitals: {element: [...]} - what carries the exchange splitting: orbital families ('s', 'p', 'd', 'f';
                       one delta_spin_<El>_<family> for the whole shell) and/or symmetry subshells of the element's
@@ -1697,6 +1879,19 @@ class SKFitter:
                       they carry no electrons of their own (N_e of the model is unchanged), no moment, and their own
                       on-site energies and two-centre integrals (v_X_s-Ni_d_sds_0, ...). The label must not be an
                       element symbol (a pymatgen dummy species; 'X' by convention).
+        site_classes: 'structure' (default) or 'magnetic'. The classes of equivalent sites (one on-site energy, one
+                      e_mix set per class, the representative's index in e_orbit<n>) come from the crystal alone, or
+                      from its magnetic space group with the site moments (magnetic_site_classes): sites with
+                      different moment sizes, or the unequal sublattices of a ferrimagnet, then get their own classes,
+                      while antiferromagnetic up / down partners (related by an operation times time reversal) stay
+                      one class. The moments: ``site_moments``, else the DFT run's (pw.x SCF 'Magnetic moment per
+                      site', last block; VASP OUTCAR next to vasprun.xml, else MAGMOM), signed by ``moment_signs``
+                      when given; extra sites carry none.
+        exchange:     'global' (default): one exchange splitting delta_spin_<El>_<x> for every site of the element;
+                      'class': one per site class, delta_spin_orbit<n>_<El>_<x> (n = the class's representative,
+                      as in e_orbit<n>); δ(site) = sign × the class's value.
+        moment_tol:   moments (μB) closer than this are equal when sites are classed (default 0.05).
+        site_moments: the moment (μB) of every DFT site for site_classes = 'magnetic' (None: from the DFT run).
         moment_signs: the direction (+1 / -1) of the magnetic moment of every site, for the exchange splitting
                       δ(site) = sign × delta_spin_<element>_<family> (or _<subshell>, see magnetic_orbitals). None:
                       from the signs of the VASP MAGMOM, or of the site moments in the pw.x SCF output (Quantum ESPRESSO)
@@ -1752,9 +1947,15 @@ class SKFitter:
         
         self.is_magnetic = False
         self._magmom = None                    # the initial moments of the DFT run (VASP MAGMOM), if known
+        self._magmom_final = None              # the converged moments (VASP OUTCAR), if known
         self._magmom_vec = None                # their vectors (non-collinear runs), if known
 
         self.extra_sites = normalise_extra_sites(extra_sites)
+        self.site_classes = normalise_site_classes(site_classes)
+        self.exchange = normalise_exchange(exchange)
+        self.moment_tol = float(moment_tol if moment_tol is not None else DEFAULT_MOMENT_TOL)
+        self._given_moment_signs = None if moment_signs is None else list(moment_signs)
+        self._given_site_moments = None if site_moments is None else [float(v) for v in site_moments]
         self._setup_structure_and_symmetry(include_soc)
         self._setup_orbital_basis(orbital_config)
         errs = check_magnetic_orbitals(self.magnetic_orbitals,
@@ -1909,6 +2110,9 @@ class SKFitter:
             dft_soc = bool(params.get("LSORBIT", False) or params.get("LNONCOLLINEAR", False))
             code = "VASP"
             self._magmom = self._vasp_site_moments(vrun, dft_soc)
+            if not dft_soc:                         # the converged moments, for site_classes = 'magnetic'
+                self._magmom_final = read_vasp_outcar_moments(
+                    os.path.join(os.path.dirname(os.path.abspath(self.vasprun_path)), "OUTCAR"), len(self.structure))
             self._magmom_vec = self._vasp_site_moments(vrun, dft_soc, vectors=True) if dft_soc else None
 
         self.n_dft_sites = len(self.structure)
@@ -1931,6 +2135,91 @@ class SKFitter:
         spacegroup_num = getattr(sym_dataset, "number", sym_dataset["number"] if isinstance(sym_dataset, dict) else "N/A")
 
         print(f"[INFO] Crystal Spacegroup: {self.spacegroup} (No. {spacegroup_num})")
+        self.structure_eq_site_map = [int(v) for v in self.eq_site_map]
+        self.magnetic_classes = None
+        if getattr(self, "site_classes", "structure") == "magnetic":
+            self._setup_magnetic_classes()
+
+    def class_moments(self):
+        """The moment (μB) of every site used to class the sites (site_classes = 'magnetic'): site_moments, else the
+        DFT run's (QE SCF / VASP OUTCAR / MAGMOM), with the signs of moment_signs when those are given; extra sites
+        0. A model without moments gets 0 everywhere (its classes are then those of the structure)."""
+        n = len(self.structure)
+        n0 = getattr(self, "n_dft_sites", n)
+        given = getattr(self, "_given_site_moments", None)
+        src = "site_moments"
+        if given is not None:
+            m = list(given)
+        elif getattr(self, "_magmom_final", None) is not None:
+            m, src = list(self._magmom_final), "DFT run (final moments)"
+        elif getattr(self, "_magmom", None) is not None:
+            m, src = list(self._magmom), "DFT run"
+        else:
+            m, src = None, None
+        signs = getattr(self, "_given_moment_signs", None)
+        if m is None and signs is not None:
+            m, src = [1.0 if float(v) >= 0 else -1.0 for v in signs], "moment_signs (unit size)"
+        if m is None:
+            return [0.0] * n, "none (no moments)"
+        m = [float(v) for v in m]
+        if len(m) == n0 and n > n0:
+            m = m + [0.0] * (n - n0)                    # extra sites: no moment
+        if len(m) != n:
+            raise ValueError(f"site_classes = 'magnetic': {len(m)} moments for {n0} sites")
+        if signs is not None and given is None and src != "moment_signs (unit size)":
+            sg = list(signs) + [1] * (n - len(signs))
+            m = [abs(v) * (-1.0 if float(sg[i]) < 0 else 1.0) for i, v in enumerate(m)]
+        for i in range(n0, n):
+            m[i] = 0.0
+        return m, src
+
+    def _setup_magnetic_classes(self):
+        """site_classes = 'magnetic': eq_site_map from the magnetic space group with the site moments."""
+        moments, src = self.class_moments()
+        info = magnetic_site_classes(self.structure, moments, symprec=self.symprec, moment_tol=self.moment_tol)
+        info["moment_source"] = src
+        self.eq_site_map = list(info["equivalent"])
+        self.magnetic_classes = info
+        n_s, n_m = len(set(self.structure_eq_site_map)), len(set(self.eq_site_map))
+        msg = f"uni {info['uni_number']}, type {info['msg_type']}" if info.get("uni_number") else info["source"]
+        print(f"[INFO] Magnetic site classes ({msg}; moments from {src}, tolerance {self.moment_tol:g} μB): "
+              f"{n_m} classes ({n_s} from the structure alone), {info['n_operations']} operations "
+              f"({info['n_antiunitary']} with time reversal)")
+
+    def _compensated_magnet(self):
+        """site_classes = 'magnetic' and a spin-polarised run whose up and down bands coincide (a compensated
+        antiferromagnet, e.g. NiO with a vacancy that keeps the sublattices equivalent): with moments on the
+        magnetic_orbitals elements the model is magnetic (both channels, exchange splitting) rather than one spin-
+        degenerate channel. Before 1.1.1 - and with site_classes = 'structure' - such data gave a non-magnetic model."""
+        if getattr(self, "site_classes", "structure") != "magnetic" or not self.magnetic_orbitals:
+            return False
+        mom = (getattr(self, "magnetic_classes", None) or {}).get("moments") or []
+        big = [i for i, m in enumerate(mom) if abs(m) >= self.moment_tol
+               and self.structure[i].specie.symbol in self.magnetic_orbitals]
+        if big:
+            print(f"[INFO] Spin-polarised data with equal up and down bands and moments on {len(big)} sites: a "
+                  "compensated magnet. Magnetic mode ENABLED (site_classes = 'magnetic').")
+        return bool(big)
+
+    def site_class_table(self):
+        """One row per site class: {'class': representative, 'element', 'sites': [indices], 'moments': [μB],
+        'structure_class': the class without moments}."""
+        rows = {}
+        mom = (self.magnetic_classes or {}).get("moments") or self.class_moments()[0]
+        for i, eq in enumerate(self.eq_site_map):
+            r = rows.setdefault(int(eq), {"class": int(eq), "element": self.structure[i].specie.symbol, "sites": [],
+                                          "moments": [], "structure_class": int(self.structure_eq_site_map[i])
+                                          if getattr(self, "structure_eq_site_map", None) else int(eq)})
+            r["sites"].append(i)
+            r["moments"].append(round(float(mom[i]), 4))
+        return [rows[k] for k in sorted(rows)]
+
+    def _site_exchange_key(self, site_idx, elem, sub, mags, mode=None):
+        """The exchange parameter of subshell ``sub`` on site ``site_idx``: delta_spin_<El>_<x> (exchange =
+        'global') or delta_spin_orbit<class>_<El>_<x> (exchange = 'class')."""
+        if (mode or getattr(self, "exchange", None) or "global") == "class":
+            return class_exchange_key(elem, sub, mags, self.eq_site_map[site_idx])
+        return exchange_key(elem, sub, mags)
 
     def _add_extra_sites(self):
         """Append the extra (non-atomic) basis sites after the DFT atoms: pymatgen dummy species, no moment."""
@@ -2087,6 +2376,8 @@ class SKFitter:
             if not np.allclose(up_test, down_test, atol=1e-4):
                 self.is_magnetic = True
                 print("[INFO] VASP Data shows distinct spin bands. Magnetic mode ENABLED.")
+            elif self._compensated_magnet():
+                self.is_magnetic = True
         
         if Spin.up in eigen_dict:
             up_energies = eigen_dict[Spin.up][:, :, 0] - self.efermi
@@ -2225,6 +2516,8 @@ class SKFitter:
             if down.shape != up.shape or not np.allclose(up, down, atol=1e-4):
                 self.is_magnetic = True
                 print("[INFO] Quantum ESPRESSO data shows distinct spin bands (lsda). Magnetic mode ENABLED.")
+            elif self._compensated_magnet():
+                self.is_magnetic = True
         all_dft_energies = np.sort(np.hstack([up, down]), axis=1) if self.is_magnetic else up
 
         self.kpoints = np.asarray(data["kpoints_cart"], float)
@@ -2381,7 +2674,7 @@ class SKFitter:
         return (self.soc, self.is_magnetic, self.non_orthogonal, self.n_neighbors, self.fit_eta,
                 getattr(self, 'hopping_mode', 'decay'),
                 id(getattr(self, 'neighbor_list', None)),
-                tuple(tuple(o) for o in self.site_orbitals), tuple(self.eq_site_map),
+                tuple(tuple(o) for o in self.site_orbitals), tuple(self.eq_site_map), getattr(self, "exchange", "global"),
                 tuple(sorted((k, tuple(v)) for k, v in self.magnetic_orbitals.items())), self._mix_signature(),
                 tuple(sorted((k, tuple(v)) for k, v in (getattr(self, "soc_orbitals", None) or {}).items())))
 
@@ -2429,7 +2722,7 @@ class SKFitter:
 
             if self.is_magnetic and elem in self.magnetic_orbitals:
                 for sub in subshells:              # one delta per family, or per symmetry subshell (exchange_key)
-                    delta_key = exchange_key(elem, sub, self.magnetic_orbitals)
+                    delta_key = self._site_exchange_key(site_idx, elem, sub, self.magnetic_orbitals)
                     if delta_key and delta_key not in unique_keys:
                         unique_keys.append(delta_key)
                             
@@ -2513,14 +2806,47 @@ class SKFitter:
         return convert_legacy_hoppings(params, self.neighbor_list, self._site_elements(), self.site_orbitals,
                                        self.n_neighbors, mode, self._pair_shells())
 
+    def class_start(self, params):
+        """Values for this model's per-class keys from a parameter set made with coarser classes or the global
+        exchange (site_classes = 'magnetic', exchange = 'class'): a class split off by the moments takes its
+        structural class's e_orbit / e_mix / delta_spin_orbit values (e_orbit24_* <- e_orbit8_*), and
+        delta_spin_orbit<n>_<El>_<x> the global delta_spin_<El>_<x> (or its family's). With the values so filled the
+        model gives exactly the bands of the coarser one. Returns {param key: value} for the keys it can fill."""
+        out = {}
+        seq = getattr(self, "structure_eq_site_map", None)
+        for k in self._get_param_keys():
+            if k in params:
+                continue
+            m = re.match(r"^(e_orbit|e_mix|delta_spin_orbit)(\d+)_(.+)$", k)
+            if m and seq is not None and int(m.group(2)) < len(seq):
+                sk_ = f"{m.group(1)}{int(seq[int(m.group(2))])}_{m.group(3)}"
+                if sk_ != k and sk_ in params:
+                    out[k] = float(params[sk_])
+                    continue
+            g = global_exchange_key(k)
+            if g is None:
+                continue
+            ge, _, gx = g[len("delta_spin_"):].partition("_")
+            for cand in (g, f"delta_spin_{ge}_{_family_of(gx)}",
+                         f"delta_spin_orbit{int(seq[int(m.group(2))])}_{m.group(3)}"
+                         if m and seq is not None and int(m.group(2)) < len(seq) else None):
+                if cand and cand in params:
+                    out[k] = float(params[cand])
+                    break
+        return out
+
     def split_start(self, params):
         """Starting values of this model's parameters from a fit with coarser orbital groups (``params``): every
         group-pair integral starts at the integral it splits (v_pz.dz2.s_n <- v_pds_n, also v_dz2.dz2.s <- v_dds),
         every group's on-site energy and exchange at its family's. The first fit of the split model then starts from
         exactly the coarser model's bands. Returns {param key: value} for the keys it can fill."""
         out = {}
+        cls = self.class_start(params)
         for k in self._get_param_keys():
             if k in params:
+                continue
+            if k in cls:
+                out[k] = cls[k]
                 continue
             fk = next((c for c in coarser_integral_keys(k) if c in params), None)
             if fk is not None:
@@ -3015,6 +3341,10 @@ class SKFitter:
             mags = getattr(self, "magnetic_orbitals", None)
             if mags is None:                      # a model rebuilt from saved parameters: their delta keys say it
                 mags = magnetic_orbitals_from_params(sk_params)
+            # per-class exchange: set on the fitter, or (a model object built without __init__, e.g. from a model
+            # file) implied by delta_spin_orbit<n>_* keys in the parameters
+            xmode = getattr(self, "exchange", None) or (
+                "class" if any(_CLASS_DELTA.match(str(k)) for k in sk_params) else "global")
             for site_idx in range(len(self.structure)):
                 elem = self.structure[site_idx].specie.symbol
                 subshells = self.site_orbitals[site_idx]
@@ -3025,7 +3355,7 @@ class SKFitter:
                     fam_a = self.FAMILY_MAP[sub_a]
                     dim_a = self.SUB_ORBITALS[sub_a]['dim']
                     
-                    delta_key = exchange_key(elem, sub_a, mags)
+                    delta_key = self._site_exchange_key(site_idx, elem, sub_a, mags, xmode)
                     delta_val = sk_params.get(delta_key, 0.0) if delta_key else 0.0
                     nx, ny, nz = (float(c) for c in dirs[site_idx])           # moment direction n_i
 
@@ -3062,6 +3392,7 @@ class SKFitter:
                 tuple((k, tuple(v)) for k, v in sorted(self._pair_shells().items())),
                 self.base_dim, self.total_dim, tuple(tuple(o) for o in self.site_orbitals),
                 tuple(getattr(self, "site_moment_signs", None) or ()), self._mix_signature(),
+                tuple(int(v) for v in self.eq_site_map), getattr(self, "exchange", "global"),
                 tuple(tuple(np.round(d, 8)) for d in (getattr(self, "site_moment_dirs", None) or ())))
 
     def _prepare_fast_model(self):
@@ -4118,6 +4449,10 @@ class SKFitter:
             "non_orthogonal": bool(self.non_orthogonal),
             "hopping_mode": getattr(self, "hopping_mode", "decay"),
             "orbitals": [list(o) for o in self.site_orbitals],
+            **({"site_classes": "magnetic", "moment_tol": float(self.moment_tol),
+                "site_class_map": [int(v) for v in self.eq_site_map]}
+               if getattr(self, "site_classes", "structure") == "magnetic" else {}),
+            **({"exchange": "class"} if getattr(self, "exchange", "global") == "class" else {}),
             **({"moment_signs": list(self.site_moment_signs)} if any(v < 0 for v in getattr(self, "site_moment_signs", None) or ()) else {}),
             **({"moment_directions": [[round(float(c), 6) for c in d] for d in self.site_moment_dirs]}
                if any(abs(d[2]) < 1 - 1e-6 for d in (getattr(self, "site_moment_dirs", None) or ())) else {}),
@@ -4128,7 +4463,7 @@ class SKFitter:
         }
 
     # settings that are carried by the file rather than compared with this model
-    _ADOPTED_SETTINGS = ("onsite_mix_matrices",)
+    _ADOPTED_SETTINGS = ("onsite_mix_matrices", "moment_tol")      # (moment_tol: the class map is what counts)
 
     def onsite_mix_matrices(self) -> dict:
         """{e_mix key: matrix (list)} on the representative (first) site of each class: what an e_mix value means.
@@ -4270,6 +4605,9 @@ class SKFitter:
             diffs = [f"{k}: saved={settings[k]!r} vs current={current[k]!r}"
                      for k in current if k in settings and k not in self._ADOPTED_SETTINGS
                      and settings[k] != current[k]]
+            for k, default in (("site_classes", "structure"), ("exchange", "global")):   # recorded only when set
+                if settings.get(k, default) != current.get(k, default):
+                    diffs.append(f"{k}: saved={settings.get(k, default)!r} vs current={current.get(k, default)!r}")
             if diffs:
                 msg = "Saved fit was made with different settings:\n    " + "\n    ".join(diffs)
                 if strict:

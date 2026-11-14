@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.1.1 (2026-11-14)
+
+Fitting-side correctness fix for magnets whose sites differ in moment. Both new settings are opt-in; with the
+defaults the model, its parameter names and saved fits are those of 1.1.0.
+
+- Magnetic site classes: `[model] site_classes = "magnetic"` (default `"structure"`) classes the sites with the
+  magnetic space group (spglib `get_magnetic_symmetry_dataset`, collinear site moments) instead of the structure
+  alone: an operation joins sites with equal moments, an operation times time reversal sites with opposite
+  moments. Antiferromagnetic up / down partners stay one class; sites with different moment sizes and the unequal
+  sublattices of a ferrimagnet get their own. Moments from `site_moments`, else the pw.x SCF output (last "Magnetic
+  moment per site" block) or VASP (OUTCAR next to vasprun.xml, else MAGMOM), signed by `moment_signs` when given;
+  extra sites carry none; `moment_tol` (0.05 μB) keeps numerical noise from splitting classes. The classes are used
+  wherever the equivalent-site map was: on-site energies, on-site mixing, spin-orbit / exchange blocks, the fast
+  per-bond model, SKModel export, confidence and `skfitter info`.
+  NiO 18.75% V_O (ferrimagnetic, 0.47 μB): Ni 9-12 (+1.22 μB) and 25-28 (-1.06 μB) were one class, so every model
+  level near E_F was an exact up/down pair; they are now separate (24 classes instead of 12).
+- Exchange per class: `[model] exchange = "class"` (default `"global"`) fits `delta_spin_orbit<n>_<El>_<x>` per
+  class (x follows `magnetic_orbitals`), δ(site) = sign x class value. Global `delta_spin_<El>_<x>` values in
+  `start_from`, `[fit.initial]`, `[fit.bounds]` and `[fit.fix]` fill (or fix) every class; a class split off by the
+  moments starts at its structural class's on-site, mixing and exchange values, so the first evaluation reproduces
+  the moment-blind fit exactly (`SKFitter.class_start`; `skfitter check` uses it too, so a moment-blind fit can be
+  checked on the per-class model: NiO 19% V_O gives the same 141.1 meV).
+- A spin-polarised run with equal up and down bands (a compensated antiferromagnet, e.g. NiO with 3% V_O) gives a
+  magnetic model when `site_classes = "magnetic"` (before: a non-magnetic model of one channel).
+- Fit files record `site_classes`, `exchange`, `moment_tol` and the class map in their settings (only when set);
+  a fit made with other settings is not loaded (strict). Model files record `site_classes` / `exchange`; a model
+  object built without them reads the per-class exchange from the parameter names (PRAYOG's prayog_tb.sk).
+- `skfitter info` and `character --suggest` list the classes with their moments (`site_classes` in
+  `<name>_orbital_suggestions.json`); `workflow.describe_fitter` gives them, `workflow.MODEL_OPTIONS` lists the new
+  `[model]` keys; `structure.param_map` follows the setting.
+- `skfitter.params.all_sets` (the bundled sets as a list); tests/test_api_stability.py now also covers the names
+  PRAYOG uses from prayog_tb.sk and its server (`SKFitter` made with `__new__`, `_get_submatrix_hopping`,
+  `_pair_shells`, `_kpath_pieces`, `_get_kpath_segments`, `neighbour_pairs`, `pair_shell_distances`,
+  `workflow.update_sidecar`, the params functions).
+
 ## 1.1.0 (2026-11-14)
 
 Fitting improvements. The properties (electronic: bands, DOS, edges, masses, compare; geometric: Berry and spin Berry

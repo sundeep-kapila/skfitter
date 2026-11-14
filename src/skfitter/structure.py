@@ -117,6 +117,21 @@ def symmetry(structure, symprec: float = 1e-3) -> dict:
         return {"symbol": "?", "number": None, "crystal_system": "", "equivalent": list(range(len(structure)))}
 
 
+def model_classes(meta: dict, cfg: dict) -> list:
+    """The site classes of the model (the class representative of every site): those of the structure, or with
+    [model] site_classes = 'magnetic' those of its magnetic space group with the run's site moments (cfg
+    site_moments, else meta['moments']: QE SCF moments, VASP MAGMOM) - as SKFitter builds them."""
+    st = structure_from_meta(meta)
+    symprec = float(cfg.get("symprec", 1e-3))
+    if str(cfg.get("site_classes") or "structure").lower() != "magnetic":
+        return symmetry(st, symprec)["equivalent"]
+    mom = cfg.get("site_moments") or meta.get("moments") or [0.0] * len(st)
+    mom = [0.0 if v is None else float(v) for v in mom][:len(st)]
+    mom += [0.0] * (len(st) - len(mom))
+    tol = float(cfg.get("moment_tol") if cfg.get("moment_tol") not in (None, "") else sk.DEFAULT_MOMENT_TOL)
+    return sk.magnetic_site_classes(st, mom, symprec=symprec, moment_tol=tol)["equivalent"]
+
+
 def vacuum_axes(lattice, frac) -> list:
     """Lattice vectors (0, 1, 2) along which the cell has an empty slab of at least VACUUM_GAP Å (2D / slab cells)."""
     out = []
@@ -328,8 +343,7 @@ def param_map(meta: dict, cfg: dict, params: dict) -> dict:
     V0 (at d0), η and V(r) = V0 (d0 / r)^η - the value the Hamiltonian uses for that bond - and the overlaps of a
     non-orthogonal model."""
     nv = neighbour_view(meta, cfg)
-    st = structure_from_meta(meta)
-    eq = symmetry(st, float(cfg.get("symprec", 1e-3)))["equivalent"]
+    eq = model_classes(meta, cfg)
     labels = site_labels(meta)
     orbs = site_orbitals(meta, cfg)
     moments = meta.get("moments") or []
@@ -356,9 +370,11 @@ def param_map(meta: dict, cfg: dict, params: dict) -> dict:
         exch, seen = [], set()               # one entry per exchange parameter: a family, or a symmetry subshell
         for sub in orbs[i]:
             key = sk.exchange_key(el, sub, mag)
+            if key and str(cfg.get("exchange") or "global").lower() == "class":      # one per site class
+                key = sk.class_exchange_key(el, sub, mag, int(eq[i]))
             if key and key in p and key not in seen:
                 seen.add(key)
-                exch.append({"family": key[len(f"delta_spin_{el}_"):], "key": key, "value": p[key], "sign": sign,
+                exch.append({"family": (sk.global_exchange_key(key) or key)[len(f"delta_spin_{el}_"):], "key": key, "value": p[key], "sign": sign,
                              "site_value": sign * p[key] / 2.0})
         sites.append({"index": i, "label": labels[i], "symbol": el, "eq_label": labels[int(eq[i])],
                       "onsite": onsite, "soc": soc, "exchange": exch})
