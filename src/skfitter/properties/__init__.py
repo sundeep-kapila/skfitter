@@ -10,8 +10,7 @@
 
 Families (sub-packages; only the installed ones are listed): ``electronic`` (bands with weights, DOS, band edges,
 effective masses, model comparison) and ``geometric`` (Berry curvature, spin Berry curvature, Wilson loops, Chern
-numbers, hybrid Wannier centres with Chern and Z2 invariants, anomalous and spin Hall conductivity) and ``boltzmann`` (Boltzmann
-transport: conductivity, Seebeck, electronic thermal conductivity). ``optical`` and ``magnetic`` follow (see the Properties
+numbers, hybrid Wannier centres with Chern and Z2 invariants, anomalous and spin Hall conductivity). ``boltzmann``, ``optical`` and ``magnetic`` follow (see the Properties
 module design note). Every calculator declares its requirements, typed inputs and cost; the native (numpy) engine is
 the reference.
 """
@@ -49,7 +48,7 @@ _LOADED = False
 def _load():
     global _LOADED
     if not _LOADED:            # a flag, not "registry empty": importing one family module directly must not hide the others
-        from . import boltzmann, electronic, geometric  # noqa: F401 - registers the calculators
+        from . import electronic, geometric  # noqa: F401 - registers the calculators
         _LOADED = True
     return _REGISTRY
 

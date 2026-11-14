@@ -108,6 +108,27 @@ def test_suggest_orbitals(config, tmp_path):
     assert 'orbitals = { B = ["s", "p"], N = ["pz"] }' in out
 
 
+
+def test_suggest_orbitals_with_extra_sites(config, tmp_path):
+    """character --suggest with [model] extra_sites: the extra-site label (X, no DFT projections) is not taken for an
+    element missing from the structure; it keeps its orbitals in the suggested orbitals line and is listed apart."""
+    text = open(config, encoding="utf-8").read().replace(
+        'orbitals = { B = ["pz"], N = ["pz"] }',
+        'orbitals = { B = ["pz"], N = ["pz"], X = ["pz"] }\nextra_sites = { X = [[0.0, 0.0, 0.0]] }')
+    assert "extra_sites" in text
+    p = tmp_path / "hbn_x.toml"
+    p.write_text(text.replace('output = "out"', 'output = "out_x"').replace('name = "hbn"', 'name = "hbn_x"'),
+                 encoding="utf-8")
+    code, out = run("character", str(p), "--suggest")
+    assert code == 0, out
+    assert "not in the structure" not in out
+    with open(tmp_path / "out_x" / "hbn_x_orbital_suggestions.json", encoding="utf-8") as f:
+        r = json.load(f)
+    assert all(c["element"] in ("B", "N") for c in r["channels"])             # no channel for X: it has no projections
+    assert r["extra_sites"] == {"X": ["pz"]}
+    assert {"B p", "N p"} <= set(r["model_channels"])
+    assert "extra sites: X pz" in out
+
 def test_run_and_bands(config):
     code, out = run("run", config)
     assert code == 0, out

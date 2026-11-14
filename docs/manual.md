@@ -199,6 +199,20 @@ or `scissor`.
 | `onsite_mixing` | none | `true` or a list of elements: on-site couplings between groups allowed by the site symmetry |
 | `extra_sites` | none | basis sites that are not atoms of the DFT run, `{ X = [[f1, f2, f3], ...] }` (fractional coordinates of the DFT cell): e.g. an orbital centred in each oxygen vacancy of a supercell, for electrons trapped in the vacancy (as empty spheres in LMTO, the floating basis functions of F centres or the interstitial quasi-atoms of electrides). Give their orbitals under `orbitals` (`X = ["s"]`). They bring no electrons and no moment; they get their own on-site energies (`e_orbit<n>_X_s`, one per symmetry class) and integrals (`v_X_s-Ni_deg_sds_0`, `v_Ni_s-X_s_sss_0`, `v_X_s-X_s_sss_0`, ...). The label must not be an element symbol; `X` by convention. Add their states to `bands_above` when the window covers every state of the model |
 
+Extra sites, for example one s orbital in each of two oxygen vacancies of a NiO supercell (the label `X` and the
+fractional positions are the user's choice; the vacancy sites are those of the removed O atoms):
+
+```toml
+[model]
+orbitals = { Ni = ["d", "s"], O = ["p"], X = ["s"] }
+extra_sites = { X = [[0.25, 0.25, 0.25], [0.75, 0.75, 0.75]] }
+bands_above = 2              # the two vacancy states, when the window would otherwise end at the atoms' states
+```
+
+`skfitter info` lists the extra sites with the atoms (and their shells: `v_Ni_s-X_s_sss_0`, ...). They have no DFT
+projections: `skfitter character --suggest` leaves their orbitals out of the ranking (their weight is part of the
+unassigned weight), keeps them in the suggested `orbitals` line and lists them as `extra sites`.
+
 Orbital names: `s`, `s*`, `p`, `px`/`py`/`pz`, `pxy`, `d`, `d_t2g`/`d_eg`, `dz2`/`d_e1`/`d_e2`, `f`, `f_a2u`/`f_t1u`/`f_t2u`
 and the other f groups. A split must be allowed by the site symmetry; SKFitter checks it and says which groups mix.
 
@@ -286,6 +300,13 @@ The spin Hall conductivity σ^spin_αβ is the spin current along `alpha`, polar
 `beta`. Each may be a Cartesian vector (normalised internally), which gives any component in a rotated frame; for
 example spin = [1, 1, 1], alpha = [1, −1, 0], beta = [1, 1, −2] is σ^z_xy in a frame with z normal to a (111) plane.
 The output files are then named `..._shc_s111_a1-10_b11-2`.
+
+SKFitter's properties are the electronic and Berry-phase ones above. Transport (Boltzmann transport against μ or
+doping, hopping transport between localised states) is not part of SKFitter: write the saved fit out as a model
+(`skfitter export` for Wannier90 files, or `SKModel.from_fitter(fitter).save(path)` for the model file
+`<seed>_model.json`) and run it in PRAYOG Properties (`boltzmann.transport`, `boltzmann.hopping`), which take SK
+fits, extra sites included, and Wannier models alike. `[transport]` and `[hopping]` tables in a configuration
+(written for the development versions) are ignored.
 
 Wilson loops and Chern numbers are for two-dimensional hexagonal zones (valleys K and K′). Conductivities are in
 S/cm ((ħ/e) S/cm for the spin Hall conductivity).

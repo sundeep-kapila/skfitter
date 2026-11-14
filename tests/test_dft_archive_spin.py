@@ -330,3 +330,14 @@ def test_spin_fit_keys_and_attach(tmp_path):
     assert "path" in f.spin_targets and f.spin_targets["path"]["S"].shape[1] == len(f.target_indices)
     rep = f.spin_error_report(params={k: 0.1 for k in f._get_param_keys()})
     assert "path" in rep
+
+
+def test_projwfc_twin_only_when_present(tmp_path):
+    """A named *_up projwfc brings its *_down twin only if the archive has it (SOC runs have *_up alone)."""
+    from skfitter.dft_archive import _projwfc_twin
+    for members, expect in ((["r/x_projwfc_up"], None), (["r/x_projwfc_up", "r/x_projwfc_down"], "r/x_projwfc_down")):
+        zp = tmp_path / f"a{len(members)}.zip"
+        with zipfile.ZipFile(zp, "w") as z:
+            for m in members:
+                z.writestr(m, "x")
+        assert _projwfc_twin(str(zp), {"projwfc": "r/x_projwfc_up"}).get("projwfc_down") == expect

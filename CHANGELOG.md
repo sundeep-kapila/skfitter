@@ -1,6 +1,37 @@
 # Changelog
 
-## 1.1.0.dev0 (development)
+## 1.1.0 (2026-11-14)
+
+Fitting improvements. The properties (electronic: bands, DOS, edges, masses, compare; geometric: Berry and spin Berry
+curvature, Wilson loops, Chern numbers, hybrid Wannier centres, AHC, SHC) are those of the released 1.0.0rc5 and
+receive correctness fixes only. The Boltzmann and hopping transport written on the development branch were never
+released and are not part of SKFitter: they moved to PRAYOG Properties (`boltzmann.transport`, `boltzmann.hopping`),
+which runs them on SK fits and Wannier models alike. There is no `skfitter transport` command; `[transport]` and
+`[hopping]` tables in a configuration are ignored.
+
+- Extra sites: `[model] extra_sites = { X = [[f1, f2, f3], ...] }` adds basis sites that are not atoms of the DFT run
+  (an orbital in a vacancy, an empty sphere, an electride's interstitial quasi-atom). Their orbitals are given under
+  `orbitals` (`X = ["s"]`); they bring no electrons and no moment, get one on-site energy per symmetry class and
+  their own two-centre integrals by shell (`v_Ni_s-X_s_sss_0`, `v_X_s-X_s_sss_0`, ...). The label must not be an
+  element symbol. Saved with the fit and rebuilt for the bands, the model and the export.
+- `skfitter character --suggest` with `extra_sites`: the extra-site label is no longer taken for an element missing
+  from the structure ("orbitals name elements that are not in the structure: X"). Extra-site orbitals have no DFT
+  projections; they are left out of the ranking, kept in the suggested `orbitals` line and listed apart
+  (`extra_sites` in `<name>_orbital_suggestions.json`).
+- Fast band model: each bond keeps its site block and a sparse map places it in H(k), instead of a dense N x N matrix
+  per integral and bond (a 58-atom NiO vacancy supercell: 0.76 GB in place of 16.5 GB). Results unchanged.
+- DFT input from one zip (`[dft] archive`, `[dft.extra] archive`; e.g. a PRAYOG Quantum ESPRESSO download): files are
+  found by role, errors name missing or ambiguous files. An archive with two runs names the spin member as it names
+  the XML. A projwfc `*_down` twin is taken only when the archive has it (spin-orbit runs have `*_up` alone).
+- DFT spin texture (`[dft] spin`: QE bands.x lsigma files, VASP projected magnetisation), checked against the bands
+  run, and fitted with `[fit] spin_weight`, `spin_window`, `spin_scale`; every fit report has `spin_error_report`.
+- VASP: the line-mode k-path is rebuilt from vasprun.xml when no KPOINTS file is given.
+- `--workers`: one BLAS thread per worker unless OMP/OPENBLAS/MKL_NUM_THREADS are set (several threads each calling a
+  multithreaded OpenBLAS could crash on Windows); `skfitter run` passes `--workers` to the `[[property]]`
+  calculations.
+- Windows: progress lines fall back to `sys.stdout` when the console handle is invalid (under pytest); the rebuilt
+  KPOINTS file is read as UTF-8 in its test.
+- `skfitter info` says that the spin of a state in a degenerate pair is not defined.
 
 - On-site mixing fits travel between computers. The `e_mix` matrices were the singular vectors of an SVD, which
   are not unique and differ between linear-algebra libraries (same span, other matrices), so a fit reproduced only

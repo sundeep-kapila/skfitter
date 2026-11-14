@@ -1308,7 +1308,8 @@ def _family_of(label: str) -> str:
 
 def suggest_orbitals(dft: dict, indices, orbital_config: dict, cutoff: float = 0.1, fermi_weight: float = 1.0,
                      fermi_window: float = 0.5, degen_tol: float = 1e-3, electrons_per_state: float = 1.0,
-                     semicore_gap: float = 6.0, min_model_weight: float = 0.0, projected_shells=None) -> dict:
+                     semicore_gap: float = 6.0, min_model_weight: float = 0.0, projected_shells=None,
+                     extra_sites=None) -> dict:
     """Orbital families the model lacks, ranked from the DFT orbital projections of the fitted bands (all k-points).
 
     Each state (k, band) of the window gets a weight W = 1 + (fermi_weight - 1) exp(-(E/fermi_window)^2), as in the
@@ -1331,6 +1332,9 @@ def suggest_orbitals(dft: dict, indices, orbital_config: dict, cutoff: float = 0
     ``projected_shells`` ({element: ['3D', '4S', ...]}, the projwfc.x state labels): the valence shells without a
     projection state ('unprojected': e.g. Mn 4p when the pseudopotential has no 4p wavefunction), whose character
     can only show up as unassigned weight, and a note when that weight is a large part of what the model misses.
+    ``extra_sites`` ([model] extra_sites, {label: [[f1, f2, f3], ...]}): the labels of basis sites that are not atoms.
+    They have no DFT projections, so their orbitals are left out of the ranking (their weight is in 'unassigned') and
+    returned apart as ``extra_sites`` ({label: orbitals}).
     Returns a dict for printing and JSON."""
     meta = dft["meta"]
     P = dft.get("P") or {}
@@ -1346,7 +1350,11 @@ def suggest_orbitals(dft: dict, indices, orbital_config: dict, cutoff: float = 0
     if dft["E"].get("down") is not None:
         spins.append(("down", np.asarray(dft["E"]["down"], float)))
     nk = E_up.shape[0]
-    included = {(el, _family_of(lab)) for el, labs in (orbital_config or {}).items() for lab in labs}
+    extra_labels = {str(lab) for lab in (extra_sites or {})} if isinstance(extra_sites, dict) else \
+        {str(lab) for lab, _ in (extra_sites or [])}
+    extra_orbs = {el: list(labs) for el, labs in (orbital_config or {}).items() if el in extra_labels}
+    included = {(el, _family_of(lab)) for el, labs in (orbital_config or {}).items() if el not in extra_labels
+                for lab in labs}
     unknown = sorted({el for el, _ in included} - set(elems))
     if unknown:
         raise ValueError(f"[model] orbitals name elements that are not in the structure: {', '.join(unknown)}")
@@ -1428,7 +1436,8 @@ def suggest_orbitals(dft: dict, indices, orbital_config: dict, cutoff: float = 0
             "fermi_window": float(fermi_window), "energy_floor": e_low, "channels": out,
             "min_model_weight": float(min_model_weight), "states_left_out": n_dropped, "states": int(ok.sum()), "candidates": [r["channel"] for r in cand],
             "suggested": pick, "missing_average": miss_tot / Wsum, "unassigned_average": float((W * unassigned).sum() / Wsum),
-            "model_channels": [f"{el} {f}" for el, f in channels if (el, f) in included]}
+            "model_channels": [f"{el} {f}" for el, f in channels if (el, f) in included],
+            "extra_sites": extra_orbs}
 
 
 def _spin_title(spin: str, magnetic: bool) -> str:
