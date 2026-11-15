@@ -198,7 +198,8 @@ or `scissor`.
 | `scissor` | 0 | shift of the DFT conduction bands (eV) before the fit |
 | `onsite_mixing` | none | `true` or a list of elements: on-site couplings between groups allowed by the site symmetry |
 | `site_classes` | `"structure"` | how sites are grouped into classes (one on-site energy per class): `"structure"` from the crystal alone (as before 1.1.1); `"magnetic"` from the magnetic space group with the site moments, so that sites with different moment sizes, or the unequal sublattices of a ferrimagnet, get their own classes (see below) |
-| `exchange` | `"global"` | `"global"`: one exchange splitting `delta_spin_<El>_<x>` for every site of the element; `"class"`: one per site class, `delta_spin_orbit<n>_<El>_<x>` |
+| `exchange` | `"global"` | `"global"`: one exchange splitting `delta_spin_<El>_<x>` for every site of the element; `"class"`: one per site class, `delta_spin_orbit<n>_<El>_<x>`; `"stoner"`: Δ of a class = `I_<El>_<x>` × \|m_class\| (see below) |
+| `stoner_orbitals` | all | with `exchange = "stoner"`: the families / subshells of `magnetic_orbitals` that follow I × \|m\|, e.g. `{ Ni = ["d_t2g", "d_eg"] }`; the others keep one global `delta_spin_<El>_<x>` |
 | `moment_tol` | 0.05 | moments (μB) closer than this count as equal when sites are classed (`site_classes = "magnetic"`) |
 | `site_moments` | from DFT | the moment (μB) of every DFT site for `site_classes = "magnetic"` (default: the pw.x SCF output, last "Magnetic moment per site" block; VASP: OUTCAR next to vasprun.xml, else MAGMOM) |
 | `extra_sites` | none | basis sites that are not atoms of the DFT run, `{ X = [[f1, f2, f3], ...] }` (fractional coordinates of the DFT cell): e.g. an orbital centred in each oxygen vacancy of a supercell, for electrons trapped in the vacancy (as empty spheres in LMTO, the floating basis functions of F centres or the interstitial quasi-atoms of electrides). Give their orbitals under `orbitals` (`X = ["s"]`). They bring no electrons and no moment; they get their own on-site energies (`e_orbit<n>_X_s`, one per symmetry class) and integrals (`v_X_s-Ni_deg_sds_0`, `v_Ni_s-X_s_sss_0`, `v_X_s-X_s_sss_0`, ...). The label must not be an element symbol; `X` by convention. Add their states to `bands_above` when the window covers every state of the model |
@@ -260,6 +261,51 @@ exchange parameters. In the compensated 3% V_O cell the up and down sites stay p
 order along [111] lowers the vacancy's cubic site symmetry, so a few classes of the structure split (e.g. the two Ni
 on the [111] axis through the vacancy from the six other second neighbours).
 
+#### Stoner-tied exchange
+
+With `exchange = "class"` every class gets a free Δ, and in a cell with many classes the free Δ need not follow the
+moments (in NiO with 19% V_O the fitted Δ_eg correlate with |m| at −0.13: on-site energies and Δ trade off).
+`exchange = "stoner"` ties them to the DFT moments: Δ_c,x = I_x × |m_c|, with |m_c| the mean DFT moment of class c
+(the moments of `site_classes = "magnetic"`; extra sites none) and the sign of the site's moment, and one Stoner
+parameter I_<El>_<x> (eV/μB) per family or subshell of `magnetic_orbitals`. A family can keep one global Δ instead
+(`stoner_orbitals`), e.g. Ni s with a small, fixed Δ_s. The per-class Δ are written to the fit file (as
+`delta_spin_orbit<n>_<El>_<x>`), and `info` (at the starting values), `fit` and `check` print them with |m_c|.
+
+Starting values: from a fit with one global Δ, I = Δ / |m_ref| with m_ref the element's largest class moment (the
+bulk-like sites); from a fit with a Δ per class, the least-squares ratio over its classes, I = Σ Δ_c |m_c| / Σ |m_c|²;
+a family kept global starts at the mean of the class values. Bounds and fixed values are given for the I names
+(`I_Ni_d_eg = [2, 8]`); global Δ names of Stoner families are refused with the names to use.
+
+Example, NiO with 18.75% O vacancies (moments 1.06–1.69 μB, the classes of `site_classes = "magnetic"`):
+
+```toml
+[model]
+magnetic_orbitals = { Ni = ["s", "d_t2g", "d_eg"] }
+site_classes = "magnetic"
+exchange = "stoner"
+stoner_orbitals = { Ni = ["d_t2g", "d_eg"] }        # Ni s: one global Δ_s
+
+[fit]
+start_from = "out_vac19_u_stoner/nio_vac19_u_stoner_fit.json"   # Δ per class fixed at 8.420 |m|/1.681 (e_g) ...
+
+[fit.bounds]
+I_Ni_d_eg = [2.0, 8.0]
+I_Ni_d_t2g = [-0.5, 2.0]
+
+[fit.fix]
+delta_spin_Ni_s = -0.35011857
+```
+
+The start gives I_eg = 5.009 and I_t2g = 0.811 eV/μB (the pristine ratios 8.420/1.681 and 1.364/1.681) and
+reproduces the fixed-Δ fit (118.3 meV) with 2 exchange parameters instead of 24; `skfitter info` lists
+`Ni orbit24 (sites 25-28): |m| 1.058 μB, Δ_s -0.350, Δ_d_t2g +0.859, Δ_d_eg +5.301 eV`.
+
+`skfitter info` and `character --suggest` also give advice from the DFT site moments (nothing is changed): (a) a net
+moment, or up / down sites with |m| that no site of the other spin has, means that moment-blind classes force
+spin-degenerate levels - use `site_classes = "magnetic"`; (b) one element's |m| spread over more than 0.05 μB means
+that `exchange = "class"` or `"stoner"` lets those sites carry their own splitting. The moments behind each advice
+are listed.
+
 Orbital names: `s`, `s*`, `p`, `px`/`py`/`pz`, `pxy`, `d`, `d_t2g`/`d_eg`, `dz2`/`d_e1`/`d_e2`, `f`, `f_a2u`/`f_t1u`/`f_t2u`
 and the other f groups. A split must be allowed by the site symmetry; SKFitter checks it and says which groups mix.
 
@@ -280,7 +326,7 @@ of every pair). With `hopping = "decay"`, `_0` is V₀ at the pair's nearest bon
 energies are `e_orbit<n>_<El>_<orbital>` (n = the equivalence class of the site), spin–orbit couplings
 `lambda_<El>_<family>`, or per subshell block `lambda_<El>_<orbital>` (inside one group, e.g. `lambda_Ir_d_t2g`) and
 `lambda_<El>_<orbital1>_<orbital2>` (between two, names sorted, e.g. `lambda_Ir_d_eg_d_t2g`), and exchange splittings `delta_spin_<El>_<orbital>`, or per site class `delta_spin_orbit<n>_<El>_<orbital>`
-(`exchange = "class"`).
+(`exchange = "class"`), and Stoner parameters `I_<El>_<orbital>` (eV/μB, `exchange = "stoner"`).
 
 Fits saved before version 1.0.0rc5 used one integral per orbital pair for all element pairs (`v_dds_0`,
 `v_pz.dz2.s_1`, shells counted over the whole cell). `start_from`, `skfitter check` and model files read them and

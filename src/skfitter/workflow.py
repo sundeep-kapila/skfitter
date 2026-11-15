@@ -906,6 +906,8 @@ def default_bound(key: str):
         return (0.0, 1.0)
     if key.startswith("delta_spin_"):
         return (-5.0, 5.0)
+    if key.startswith("I_"):                     # Stoner parameter (eV/μB): Δ = I |m|
+        return (-2.0, 8.0)
     if key.startswith("e_orbit"):
         return (-10.0, 15.0)
     if key.startswith("e_mix"):                  # on-site mixing / crystal field beyond the group energies
@@ -939,6 +941,8 @@ def default_initial(key: str) -> float:
         v = 0.1
     elif key.startswith("delta_spin_"):
         v = 1.0
+    elif key.startswith("I_"):
+        v = 1.0
     elif key.startswith("v_") and _integral(key) in ("pds", "dds", "sds"):
         v = -2.0
     elif key.startswith("v_") and _integral(key) in ("pdp", "ddp"):
@@ -955,7 +959,7 @@ def param_group(key: str) -> str:
         return "On-site mixing"
     if key.startswith("lambda_"):
         return "Spin-orbit"
-    if key.startswith("delta_spin_"):
+    if key.startswith(("delta_spin_", "I_")):
         return "Exchange splitting"
     if key.startswith("s_"):
         return "Overlap"
@@ -977,6 +981,8 @@ def config_signature(cfg: dict) -> str:
     for k, default in (("site_classes", "structure"), ("exchange", "global")):   # 1.1.1: only when not the default
         if (cfg.get(k) or default) != default:
             keep[k] = cfg[k]
+    if cfg.get("stoner_orbitals"):
+        keep["stoner_orbitals"] = cfg["stoner_orbitals"]
     if (cfg.get("site_classes") or "structure") != "structure":
         for k in ("moment_tol", "site_moments"):
             if cfg.get(k) not in (None, ""):
@@ -1155,6 +1161,7 @@ def _make_fitter(cfg: dict, project_dir: str):
         exchange=cfg.get("exchange") or "global",
         moment_tol=float(cfg["moment_tol"]) if cfg.get("moment_tol") not in (None, "") else 0.05,
         site_moments=cfg.get("site_moments") or None,
+        stoner_orbitals={k: list(v) for k, v in cfg["stoner_orbitals"].items()} if cfg.get("stoner_orbitals") else None,
     )
 
 
@@ -1182,7 +1189,9 @@ def describe_fitter(fitter) -> dict:
 # model options added in 1.1.1 ([model] keys, their allowed values and defaults; the defaults give 1.1.0's model)
 MODEL_OPTIONS = {
     "site_classes": {"values": ("structure", "magnetic"), "default": "structure"},
-    "exchange": {"values": ("global", "class"), "default": "global"},
+    "exchange": {"values": ("global", "class", "stoner"), "default": "global"},
+    "stoner_orbitals": {"type": "{element: [families / subshells of magnetic_orbitals]} or null (all)",
+                        "default": None},
     "moment_tol": {"type": "float", "default": 0.05, "unit": "μB"},
     "site_moments": {"type": "list of float (one per DFT site) or null", "default": None, "unit": "μB"},
 }
@@ -1206,6 +1215,97 @@ def _ranges(idx) -> str:
             out.append(f"{start}" if start == a else f"{start}-{a}")
             start = None
     return ", ".join(out)
+
+
+ADVICE_NET_MOMENT = 0.1      # μB per cell: a net moment above this (ferri- / ferromagnetic cell)
+ADVICE_SPREAD = 0.05         # μB: |m| of one element spread over more than this across its sites
+ADVICE_MAGNETIC = 0.5        # μB: elements with a site moment at least this large are looked at
+
+
+def moment_advice(symbols, moments, tol=0.05, spread=ADVICE_SPREAD, net_min=ADVICE_NET_MOMENT,
+                  magnetic_min=ADVICE_MAGNETIC, site_classes="structure", exchange="global") -> list:
+    """Advice on the site classes and the exchange from the DFT site moments (nothing is changed):
+      (a) a net moment, or one element's up and down sites with unequal |m| beyond ``tol``: moment-blind classes
+          force spin-degenerate levels -> site_classes = "magnetic";
+      (b) |m| of one element spread over more than ``spread`` across its sites -> exchange = "class" or "stoner".
+    Returns [{"kind": "a" | "b", "text", "moments": {site label (1-based): moment}}]."""
+    m = [0.0 if v is None else float(v) for v in (moments or [])]
+    if not m:
+        return []
+    sym = list(symbols)[:len(m)]
+    out = []
+    net = float(sum(m))
+    trig_a = {}
+    for el in sorted(set(sym)):
+        idx = [i for i, s in enumerate(sym) if s == el]
+        if max(abs(m[i]) for i in idx) < magnetic_min:
+            continue
+        up = [i for i in idx if m[i] >= magnetic_min]
+        dn = [i for i in idx if m[i] <= -magnetic_min]
+        if up and dn:                      # sites whose |m| no site of the other spin has (within tol)
+            lone = [i for i in up if not any(abs(abs(m[i]) - abs(m[j])) <= tol for j in dn)] + \
+                   [j for j in dn if not any(abs(abs(m[j]) - abs(m[i])) <= tol for i in up)]
+            trig_a.update({f"{el}{i + 1}": round(m[i], 3) for i in sorted(lone)})
+    if abs(net) > net_min or trig_a:
+        big = trig_a or {f"{sym[i]}{i + 1}": round(m[i], 3) for i in range(len(m)) if abs(m[i]) >= magnetic_min}
+        done = " (already set)" if site_classes == "magnetic" else ""
+        out.append({"kind": "a", "moments": big, "net": round(net, 3),
+                    "text": f"the site moments sum to {net:+.2f} μB per cell"
+                            + (" and some up / down sites have |m| that no site of the other spin has" if trig_a
+                               else "")
+                            + ": with the classes of the structure alone such sites share on-site energies and Δ, "
+                              "which forces spin-degenerate levels; use [model] site_classes = \"magnetic\"" + done})
+    for el in sorted(set(sym)):
+        idx = [i for i, s in enumerate(sym) if s == el and abs(m[i]) >= magnetic_min]
+        if len(idx) < 2:
+            continue
+        a = [abs(m[i]) for i in idx]
+        if max(a) - min(a) > spread:
+            done = " (already set)" if exchange in ("class", "stoner") else ""
+            lo, hi = min(a), max(a)
+            out.append({"kind": "b", "element": el,
+                        "moments": {f"{el}{i + 1}": round(m[i], 3) for i in idx
+                                    if abs(abs(m[i]) - lo) < tol or abs(abs(m[i]) - hi) < tol},
+                        "text": f"{el}: |m| from {lo:.2f} to {hi:.2f} μB across its sites: exchange = \"class\" "
+                                "(Δ per class) or \"stoner\" (Δ = I |m|) lets those sites carry their own "
+                                "splitting" + done})
+    return out
+
+
+def fitter_moment_advice(fitter) -> list:
+    """moment_advice for a built model, from the DFT site moments of its run (atoms only)."""
+    n0 = int(getattr(fitter, "n_dft_sites", len(fitter.structure)))
+    mom = getattr(fitter, "_magmom_final", None)
+    if mom is None:
+        mom = getattr(fitter, "_magmom", None)
+    if mom is None:
+        return []
+    sym = [fitter.structure[i].specie.symbol for i in range(n0)]
+    return moment_advice(sym, list(mom)[:n0], tol=float(getattr(fitter, "moment_tol", 0.05)),
+                         site_classes=getattr(fitter, "site_classes", "structure"),
+                         exchange=getattr(fitter, "exchange", "global"))
+
+
+def advice_lines(fitter) -> list:
+    """Text lines of fitter_moment_advice: the advice and the moments that trigger it."""
+    lines = []
+    for a in fitter_moment_advice(fitter):
+        ms = ", ".join(f"{k} {v:+.2f}" for k, v in list(a["moments"].items())[:16])
+        more = f" (+{len(a['moments']) - 16} more)" if len(a["moments"]) > 16 else ""
+        lines.append(f"({a['kind']}) {a['text']}. Moments (μB): {ms}{more}")
+    return lines
+
+
+def exchange_lines(fitter, params) -> list:
+    """Text lines of the exchange splitting per class (fitter.exchange_table) for exchange = 'class' / 'stoner'."""
+    if getattr(fitter, "exchange", "global") == "global" or not fitter.is_magnetic:
+        return []
+    out = []
+    for r in fitter.exchange_table(params):
+        mtxt = f"|m| {r['moment']:.3f} μB, " if r.get("moment") is not None else ""
+        out.append(f"{r['element']} orbit{r['class']} (sites {_ranges(r['sites'])}): {mtxt}"
+                   + ", ".join(f"Δ_{x} {v:+.3f}" for x, v in r["delta"].items()) + " eV")
+    return out
 
 
 def site_class_lines(fitter) -> list:

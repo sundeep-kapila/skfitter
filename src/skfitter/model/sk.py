@@ -105,6 +105,8 @@ class SKModel:
         params = params if params is not None else getattr(fitter, "opt_params", None)
         if params is None:
             raise ValueError("The fitter has no fitted parameters: run fit() or load a saved fit first.")
+        if getattr(fitter, "exchange", "global") == "stoner" and hasattr(fitter, "stoner_class_deltas"):
+            params = {**params, **fitter.stoner_class_deltas(params)}   # Δ = I |m| per class, as numbers
         s = fitter.structure
         signs = getattr(fitter, "site_moment_signs", None) or [1] * len(s)
         if float(getattr(fitter, "scissor", 0.0) or 0.0):          # fitted to scissor-shifted DFT bands

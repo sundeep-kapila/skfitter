@@ -35,7 +35,7 @@ MODEL_KEYS = {
     "fit_eta": "fit_eta", "eta": "fixed_eta", "symprec": "symprec", "model_states_only": "model_states_only",
     "scissor": "scissor", "onsite_mixing": "onsite_mixing", "soc_orbitals": "soc_orbitals",
     "extra_sites": "extra_sites", "site_classes": "site_classes", "exchange": "exchange",
-    "moment_tol": "moment_tol", "site_moments": "site_moments",
+    "moment_tol": "moment_tol", "site_moments": "site_moments", "stoner_orbitals": "stoner_orbitals",
 }
 MODEL_DEFAULTS = {"magnetic_orbitals": {}, "n_bands_below": 4, "n_bands_above": 4, "n_neighbors": 3,
                   "hopping_mode": "decay", "include_soc": False, "non_orthogonal": False, "tb_nelect": None,
@@ -174,8 +174,10 @@ def load_config(path: str) -> dict:
         raise ConfigError("[model] hopping must be 'decay' or 'shell'")
     if str(model.get("site_classes", "structure")).lower() not in ("structure", "magnetic"):
         raise ConfigError("[model] site_classes must be 'structure' or 'magnetic'")
-    if str(model.get("exchange", "global")).lower() not in ("global", "class"):
-        raise ConfigError("[model] exchange must be 'global' or 'class'")
+    if str(model.get("exchange", "global")).lower() not in ("global", "class", "stoner"):
+        raise ConfigError("[model] exchange must be 'global', 'class' or 'stoner'")
+    if model.get("stoner_orbitals") and str(model.get("exchange", "global")).lower() != "stoner":
+        raise ConfigError("[model] stoner_orbitals needs exchange = 'stoner'")
     fit = dict(raw.get("fit") or {})
     opts = {"method": "ls", "n_starts": 8, "refine_max_nfev": 300, "seed": 0}
     for key in list(fit):
@@ -345,7 +347,7 @@ def _starting_values(conf, fitter, dft, log):
         prev_decay = (prev_settings or {}).get("hopping_mode", "decay") == "decay" if prev_settings else \
             any(k.startswith("eta_") for k in prev)
         if conf["cfg"].get("hopping_mode") == "shell" and prev_decay:
-            prev = {**fitter.shell_start_from_decay(prev), **prev}
+            prev = {**fitter.shell_start_from_decay(prev, (prev_settings or {}).get("fixed_eta")), **prev}
         prev = {**fitter.split_start(prev), **prev}      # split groups start at their family's values
         n = 0
         for k in keys:
@@ -362,6 +364,14 @@ def _starting_values(conf, fitter, dft, log):
     # global exchange keys (delta_spin_<El>_<x>) in [fit.initial] / [fit.bounds] / [fit.fix] fill every class
     # (exchange = 'class': delta_spin_orbit<n>_<El>_<x>)
     st = {**st, **{part: sk_expand(st[part], keys) for part in ("initial", "bounds", "fix")}}
+    if getattr(fitter, "exchange", "global") == "stoner":     # Δ of a Stoner orbital is I |m|: give I instead
+        from skfitter.core import _STONER_KEY
+        ikeys = {f"delta_spin_{m.group(1)}_{m.group(2)}": k for k in keys for m in [_STONER_KEY.match(k)] if m}
+        named = sorted({k for part in ("initial", "bounds", "fix") for k in st[part] if k in ikeys})
+        if named:
+            raise ConfigError("exchange = 'stoner': " + ", ".join(named) + " follow Δ = I |m|; give "
+                              + ", ".join(ikeys[k] for k in named) + " (eV/μB) in [fit.initial] / [fit.bounds] / "
+                              "[fit.fix] instead (or leave that family out of stoner_orbitals to keep one Δ)")
     unknown = [k for k in list(st["initial"]) + list(st["bounds"]) + list(st["fix"]) if k not in keys]
     if unknown:
         raise ConfigError("[fit] parameter(s) not in this model: " + ", ".join(sorted(set(unknown)))
@@ -427,6 +437,9 @@ def _report(conf, fitter, r, wall):
            "near_fermi_1eV_meV": round(float(rep["near_fermi"]), 2), "wall_s": round(wall, 1),
            "parameters": {k: float(v) for k, v in fitter.opt_params.items()},
            "at_bounds": _at_bounds(fitter.opt_params, r.get("bounds"))}
+    xt = fitter.exchange_table(fitter.opt_params) if getattr(fitter, "exchange", "global") != "global" else []
+    if xt:                                          # the exchange splitting of every class (stoner: I x |m|)
+        out["exchange_per_class"] = xt
     if r.get("cancelled"):
         out["stopped"] = True                       # Ctrl+C: best parameters so far, not converged
     try:                                            # the gaps near E_F that control Berry-curvature responses
@@ -502,6 +515,13 @@ def cmd_info(conf, args, log):
         _say(("Shells    " if i == 0 else "          ") + f"{pair}: " + ", ".join(f"{n}: {r:.4f} Å" for n, r in enumerate(sh)))
     for i, line in enumerate(J.site_class_lines(f)):          # site_classes = 'magnetic'
         _say(("Classes   " if i == 0 else "          ") + line)
+    if getattr(f, "exchange", "global") != "global" and f.is_magnetic:   # Δ per class at the starting values
+        init, _ = _starting_values(conf, f, dft, log)
+        p0 = f._param_vec_to_dict(np.array([init.get(k, 0.0) for k in f._get_param_keys()], float))
+        for i, line in enumerate(J.exchange_lines(f, p0)):
+            _say(("Exchange  " if i == 0 else "          ") + line + (" (start)" if i == 0 else ""))
+    for i, line in enumerate(J.advice_lines(f)):              # from the DFT site moments: advice only
+        _say(("Advice    " if i == 0 else "          ") + line)
     _say(f"Fit       {d['n_target_bands']} bands x {d['nk']} k-points")
     if args.params:
         _say("\nParameters (initial, bounds of the start set):")
@@ -652,6 +672,11 @@ def _suggest_orbitals(conf, args, dft, log):
              "the model's orbitals) left out, as in the fit")
     _say(f"  weight the model's orbitals cannot carry: {r['missing_average']:.3f} (weighted average per state), of "
          f"which {r['unassigned_average']:.3f} is on no atomic orbital (projection spilling)")
+    adv = J.fitter_moment_advice(f0)                    # advice from the DFT site moments (nothing changed)
+    if adv:
+        r["moment_advice"] = adv
+        for line in J.advice_lines(f0):
+            _say("  advice: " + line)
     cls_lines = J.site_class_lines(f0)                  # site_classes = 'magnetic': the classes with their moments
     if cls_lines:
         r["site_classes"] = J.site_class_rows(f0)
@@ -792,6 +817,8 @@ def cmd_fit(conf, args, log):
     if out["at_bounds"]:
         _say(f"Warning: {len(out['at_bounds'])} parameter(s) ended at a bound: {', '.join(out['at_bounds'][:8])}"
              + (" ..." if len(out["at_bounds"]) > 8 else "") + " - widen [fit.bounds] if the bound is not physical")
+    for i, line in enumerate(J.exchange_lines(fitter, fitter.opt_params)):     # exchange = 'class' / 'stoner'
+        _say(("Exchange per class: " if i == 0 else "                    ") + line)
     g = out.get("gaps_near_fermi")
     if g and g["n_pairs"]:
         _say(f"Gaps near E_F (within 0.5 eV, 5-500 meV): RMS error {g['rms_meV']:.1f} meV, median relative error "
@@ -888,6 +915,8 @@ def cmd_check(conf, args, log):
     out, rpath = _report(conf, f, r, time.time() - t0)
     _say(f"RMSE {out['rmse_meV']:.1f} meV ({out['near_fermi_1eV_meV']:.1f} meV within 1 eV of E_F), "
          f"{out['n_params']} parameters, from {os.path.relpath(src, os.path.dirname(conf['path']))}")
+    for k, line in enumerate(J.exchange_lines(f, f.opt_params)):           # exchange = 'class' / 'stoner'
+        _say(("Exchange per class: " if k == 0 else "                    ") + line)
     ref = os.path.join(os.path.dirname(src), f"{conf['name']}_report.json")
     code = 0
     if os.path.isfile(ref):

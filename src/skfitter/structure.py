@@ -370,7 +370,7 @@ def param_map(meta: dict, cfg: dict, params: dict) -> dict:
         exch, seen = [], set()               # one entry per exchange parameter: a family, or a symmetry subshell
         for sub in orbs[i]:
             key = sk.exchange_key(el, sub, mag)
-            if key and str(cfg.get("exchange") or "global").lower() == "class":      # one per site class
+            if key and str(cfg.get("exchange") or "global").lower() in ("class", "stoner"):   # per class
                 key = sk.class_exchange_key(el, sub, mag, int(eq[i]))
             if key and key in p and key not in seen:
                 seen.add(key)

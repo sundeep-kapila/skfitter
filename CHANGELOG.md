@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.1.2 (2026-11-15)
+
+Fitting-side additions for magnets whose moments vary from site to site. All opt-in; the defaults give the 1.1.1
+model and parameter names.
+
+- Stoner-tied exchange: `[model] exchange = "stoner"` (next to "global" and "class"). The exchange splitting of every
+  site class is Δ_c,x = I_<El>_<x> × |m_c|, |m_c| = the mean DFT moment of the class's sites (as for
+  `site_classes = "magnetic"`: pw.x SCF / VASP OUTCAR or MAGMOM, or `site_moments`), the sign from `moment_signs`;
+  one Stoner parameter I (eV/μB) per family or subshell of `magnetic_orbitals` (`I_Ni_d_eg`, `I_Ni_d_t2g`, `I_Ni_s`).
+  `stoner_orbitals = { Ni = ["d_t2g", "d_eg"] }` keeps the other families on one global Δ (e.g. Δ_s, which
+  `[fit.fix] delta_spin_Ni_s` then fixes). Starts: from a global fit I = Δ / |m_ref| (m_ref = the element's largest
+  class moment, the bulk-like sites); from a class fit the least-squares I over its classes (exact when its Δ ∝ |m|);
+  a kept global Δ from a class fit = the mean of its class values (`SKFitter.class_start`, used by `start_from` and
+  `skfitter check`). Global `delta_spin_*` names of Stoner orbitals in `[fit.initial]` / `[fit.bounds]` / `[fit.fix]`
+  are refused with the I names to use. The per-class Δ are derived parameters (`delta_spin_orbit<n>_<El>_<x>`), saved
+  in the fit file and the model file; the settings record `exchange`, `stoner_orbitals` and the class moments.
+  `skfitter info` (at the starting values), `fit` and `check` print Δ per class with |m|; the report has
+  `exchange_per_class`. NiO 19% V_O: I_eg = 5.009, I_t2g = 0.811 eV/μB (the pristine ratios) with Δ_s = -0.350 eV
+  fixed reproduce the fixed-Δ Stoner fit (118.3 meV) with 2 Stoner parameters instead of 24 class Δ.
+- `SKFitter.shell_start_from_decay(params, fixed_eta=None)`: where the decay-law set has no `eta_<type>` (a fit with
+  a fixed η saved as its free parameters), the saved fit's fixed η (its settings' `fixed_eta`, now recorded for
+  decay fits with a fixed η), else the model's, instead of 2.5. `start_from` passes the saved settings' value.
+- Moment advisory in `skfitter info` and `character --suggest` (advice only, nothing changes): from the DFT site
+  moments, (a) a net moment or up / down sites with |m| no site of the other spin has -> moment-blind classes force
+  spin-degenerate levels, use `site_classes = "magnetic"`; (b) one element's |m| spread over more than 0.05 μB ->
+  `exchange = "class"` or `"stoner"`; the triggering moments are listed (`moment_advice` in the suggestions JSON).
+  NiO 19% V_O: (a) and (b); 3%: (b) only (1.609 vs 1.681 μB); pristine: none.
+- `workflow.MODEL_OPTIONS` lists "stoner" and `stoner_orbitals`; `workflow.moment_advice`, `advice_lines`,
+  `exchange_lines`; `SKFitter.exchange_table`, `stoner_class_deltas`; `core.stoner_key`, `stoner_global_key`.
+- tests/test_api_stability.py adds the names PRAYOG uses: `check_soc_orbitals`, `normalise_site_classes` /
+  `normalise_exchange`, `global_exchange_key`, `expand_global_exchange`, `class_start`, `shell_start_from_decay`,
+  `load_optimised_params(param_file=, strict=)`, `MODEL_OPTIONS`, `describe_fitter` info keys, the fitter's
+  `site_classes` / `exchange`, and the settings keys of PRAYOG's class-start file (`site_classes`, `exchange`,
+  `site_class_map`, `moment_tol`, `hopping_mode`), checked by loading such a file strictly.
+
 ## 1.1.1 (2026-11-14)
 
 Fitting-side correctness fix for magnets whose sites differ in moment. Both new settings are opt-in; with the

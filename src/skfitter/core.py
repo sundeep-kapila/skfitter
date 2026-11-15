@@ -997,9 +997,22 @@ def magnetic_orbitals_from_params(params):
 
 # -- site classes with magnetic moments, exchange splitting per class (1.1.1) ----------------------------------------
 SITE_CLASS_MODES = ("structure", "magnetic")
-EXCHANGE_MODES = ("global", "class")
+EXCHANGE_MODES = ("global", "class", "stoner")
 DEFAULT_MOMENT_TOL = 0.05          # μB: moments closer than this are taken as equal when sites are classed
 _CLASS_DELTA = re.compile(r"^delta_spin_orbit(\d+)_([A-Z][a-z]?)_(.+)$")
+_STONER_KEY = re.compile(r"^I_([A-Z][a-z]?)_(.+)$")
+
+
+def stoner_key(elem, sub, magnetic_orbitals):
+    """The Stoner parameter I_<El>_<x> (eV/μB) of subshell ``sub`` (x as in exchange_key), or None."""
+    key = exchange_key(elem, sub, magnetic_orbitals)
+    return None if key is None else f"I_{elem}_{key[len(f'delta_spin_{elem}_'):]}"
+
+
+def stoner_global_key(key):
+    """delta_spin_<El>_<x> of a Stoner key I_<El>_<x> (None for any other key)."""
+    m = _STONER_KEY.match(str(key))
+    return f"delta_spin_{m.group(1)}_{m.group(2)}" if m else None
 
 
 def normalise_site_classes(value):
@@ -1011,10 +1024,11 @@ def normalise_site_classes(value):
 
 
 def normalise_exchange(value):
-    """'global' (default: one delta_spin_<El>_<x> for every site) or 'class' (one per site class)."""
+    """'global' (default: one delta_spin_<El>_<x> for every site), 'class' (one per site class) or 'stoner' (per class
+    Δ = I_<El>_<x> × |m_class|, one I per family or subshell)."""
     v = "global" if value in (None, "", False) else str(value).strip().lower()
     if v not in EXCHANGE_MODES:
-        raise ValueError(f"exchange must be 'global' or 'class', not {value!r}")
+        raise ValueError(f"exchange must be 'global', 'class' or 'stoner', not {value!r}")
     return v
 
 
@@ -1847,7 +1861,7 @@ class SKFitter:
                  use_fast_model=True, dft_code="vasp", qe_xml_path=None, qe_bands_input=None, qe_scf_path=None,
                  moment_signs=None, hopping_mode="decay", onsite_mixing=None, moment_directions=None,
                  soc_orbitals=None, extra_sites=None, site_classes=None, exchange=None,
-                 moment_tol=DEFAULT_MOMENT_TOL, site_moments=None):
+                 moment_tol=DEFAULT_MOMENT_TOL, site_moments=None, stoner_orbitals=None):
         """
         magnetic_orbitals: {element: [...]} - what carries the exchange splitting: orbital families ('s', 'p', 'd', 'f';
                       one delta_spin_<El>_<family> for the whole shell) and/or symmetry subshells of the element's
@@ -1890,6 +1904,11 @@ class SKFitter:
         exchange:     'global' (default): one exchange splitting delta_spin_<El>_<x> for every site of the element;
                       'class': one per site class, delta_spin_orbit<n>_<El>_<x> (n = the class's representative,
                       as in e_orbit<n>); δ(site) = sign × the class's value.
+                      'stoner': Δ of a class = I_<El>_<x> × |m_class| (|m_class| = the mean DFT moment of its sites,
+                      as for site_classes = 'magnetic'; the sign from moment_signs), one Stoner parameter I (eV/μB)
+                      per family or subshell of magnetic_orbitals; the per-class Δ are derived (saved with the fit).
+        stoner_orbitals: exchange = 'stoner': {element: [families / subshells of magnetic_orbitals]} that follow
+                      I × |m| (None: all); the others keep one global delta_spin_<El>_<x> (e.g. Δ_s, to be fixed).
         moment_tol:   moments (μB) closer than this are equal when sites are classed (default 0.05).
         site_moments: the moment (μB) of every DFT site for site_classes = 'magnetic' (None: from the DFT run).
         moment_signs: the direction (+1 / -1) of the magnetic moment of every site, for the exchange splitting
@@ -1956,7 +1975,13 @@ class SKFitter:
         self.moment_tol = float(moment_tol if moment_tol is not None else DEFAULT_MOMENT_TOL)
         self._given_moment_signs = None if moment_signs is None else list(moment_signs)
         self._given_site_moments = None if site_moments is None else [float(v) for v in site_moments]
+        self.stoner_orbitals = ({str(k): [str(x) for x in v] for k, v in stoner_orbitals.items()}
+                                if stoner_orbitals else None)
         self._setup_structure_and_symmetry(include_soc)
+        if self.exchange == "stoner":
+            self.class_abs_moments, src = self._compute_class_abs_moments()
+            print(f"[INFO] Stoner exchange: Δ = I × |m| per class (moments from {src}); "
+                  + ", ".join(f"orbit{k} {v:.3f}" for k, v in sorted(self.class_abs_moments.items()) if v > 0))
         self._setup_orbital_basis(orbital_config)
         errs = check_magnetic_orbitals(self.magnetic_orbitals,
                                        {self.structure[i].specie.symbol: list(self.site_orbitals[i])
@@ -2212,6 +2237,82 @@ class SKFitter:
                                           if getattr(self, "structure_eq_site_map", None) else int(eq)})
             r["sites"].append(i)
             r["moments"].append(round(float(mom[i]), 4))
+        return [rows[k] for k in sorted(rows)]
+
+    def _compute_class_abs_moments(self):
+        """{class: mean |m| (μB) of its sites} from class_moments() (the DFT moments; extra sites 0)."""
+        m, src = self.class_moments()
+        out = {}
+        for i, eq in enumerate(self.eq_site_map):
+            out.setdefault(int(eq), []).append(abs(float(m[i])))
+        return {k: float(np.mean(v)) for k, v in out.items()}, src
+
+    def _stoner_x(self, elem, sub, mags):
+        """exchange = 'stoner': (parameter key, x) of subshell ``sub``: I_<El>_<x> when x follows I × |m|
+        (stoner_orbitals), else the global delta_spin_<El>_<x>; (None, None) without exchange."""
+        key = exchange_key(elem, sub, mags)
+        if key is None:
+            return None, None
+        x = key[len(f"delta_spin_{elem}_"):]
+        so = getattr(self, "stoner_orbitals", None)
+        if so is None or x in (so.get(elem) or ()):
+            return f"I_{elem}_{x}", x
+        return key, x
+
+    def _class_abs_m(self, site_idx):
+        return float((getattr(self, "class_abs_moments", None) or {}).get(int(self.eq_site_map[site_idx]), 0.0))
+
+    def stoner_class_deltas(self, params):
+        """exchange = 'stoner': {delta_spin_orbit<n>_<El>_<x>: Δ} of every class - I × |m_class| for the Stoner
+        orbitals, the global value for the others: the per-class splittings the model uses."""
+        out = {}
+        mags = self.magnetic_orbitals
+        for i, subs in enumerate(self.site_orbitals):
+            elem = self.structure[i].specie.symbol
+            if elem not in (mags or {}):
+                continue
+            for sub in subs:
+                pk, _ = self._stoner_x(elem, sub, mags)
+                if pk is None:
+                    continue
+                ck = class_exchange_key(elem, sub, mags, self.eq_site_map[i])
+                if ck in out:
+                    continue
+                v = float(params.get(pk, 0.0))
+                out[ck] = v * self._class_abs_m(i) if pk.startswith("I_") else v
+        return out
+
+    def exchange_table(self, params):
+        """One row per magnetic class: {'class', 'element', 'sites', 'moment' (mean |m|, μB, when known), 'delta':
+        {x: Δ (eV)}} - the exchange splitting each class gets with ``params`` (any exchange mode)."""
+        if not self.is_magnetic:
+            return []
+        mode = getattr(self, "exchange", "global")
+        mags = self.magnetic_orbitals or {}
+        derived = self.stoner_class_deltas(params) if mode == "stoner" else {}
+        am = getattr(self, "class_abs_moments", None)
+        if am is None:
+            try:
+                am = self._compute_class_abs_moments()[0]
+            except Exception:  # noqa: BLE001
+                am = {}
+        rows = {}
+        for i, subs in enumerate(self.site_orbitals):
+            elem = self.structure[i].specie.symbol
+            if elem not in mags:
+                continue
+            eq = int(self.eq_site_map[i])
+            r = rows.setdefault(eq, {"class": eq, "element": elem, "sites": [], "moment": am.get(eq), "delta": {}})
+            r["sites"].append(i)
+            for sub in subs:
+                g = exchange_key(elem, sub, mags)
+                if g is None:
+                    continue
+                x = g[len(f"delta_spin_{elem}_"):]
+                ck = class_exchange_key(elem, sub, mags, eq)
+                v = derived.get(ck, params.get(ck, params.get(g)))
+                if v is not None:
+                    r["delta"][x] = float(v)
         return [rows[k] for k in sorted(rows)]
 
     def _site_exchange_key(self, site_idx, elem, sub, mags, mode=None):
@@ -2722,7 +2823,10 @@ class SKFitter:
 
             if self.is_magnetic and elem in self.magnetic_orbitals:
                 for sub in subshells:              # one delta per family, or per symmetry subshell (exchange_key)
-                    delta_key = self._site_exchange_key(site_idx, elem, sub, self.magnetic_orbitals)
+                    if getattr(self, "exchange", "global") == "stoner":
+                        delta_key, _ = self._stoner_x(elem, sub, self.magnetic_orbitals)
+                    else:
+                        delta_key = self._site_exchange_key(site_idx, elem, sub, self.magnetic_orbitals)
                     if delta_key and delta_key not in unique_keys:
                         unique_keys.append(delta_key)
                             
@@ -2779,11 +2883,25 @@ class SKFitter:
         """Per neighbour shell n: [(n, key), ...] of the hopping integrals some bond of that shell needs."""
         return bond_shell_keys(self.neighbor_list, self.site_orbitals, self._site_elements(), self._pair_shells())
 
-    def shell_start_from_decay(self, params):
+    def shell_start_from_decay(self, params, fixed_eta=None):
         """Starting values of this model's per-shell integrals from a decay-law parameter set ``params``
         (v_<type>_0, eta_<type>, ...): V_n = V0 (d0/r_n)^eta, the decay-law integral at each shell distance r_n of
         its element pair (d0 = the pair's nearest bond). Returns {param key: value} for the keys it can fill (s_*
-        overlaps likewise)."""
+        overlaps likewise). eta: the set's eta_<type>; where it has none (a decay fit with a fixed η whose free
+        parameters only were saved), ``fixed_eta`` (the saved fit's: its settings' fixed_eta - a number, or a dict by
+        bond type / 's_' + type), else this model's fixed η, else 2.5."""
+
+        def fixed(btype, overlap):
+            for src in (fixed_eta, getattr(self, "fixed_eta", None)):
+                if src is None:
+                    continue
+                if isinstance(src, dict):
+                    v = src.get(f"s_{btype}" if overlap else btype)
+                    if v is not None:
+                        return float(v)
+                    continue
+                return float(src)
+            return 2.5
         out = {}
         shells = self._pair_shells()
         for n, key in self._get_shell_hopping_keys():
@@ -2793,7 +2911,8 @@ class SKFitter:
                 name = f"{pre}{btype}"
                 if f"{name}_0" not in params:
                     continue
-                eta = float(params.get(f"{eta_pre}{btype}", 2.5))
+                eta = params.get(f"{eta_pre}{btype}")
+                eta = float(eta) if eta is not None else fixed(btype, pre == "s_")
                 out[f"{name}_{n}"] = float(params[f"{name}_0"]) * (dist[0] / dist[n]) ** eta
         return out
 
@@ -2806,6 +2925,38 @@ class SKFitter:
         return convert_legacy_hoppings(params, self.neighbor_list, self._site_elements(), self.site_orbitals,
                                        self.n_neighbors, mode, self._pair_shells())
 
+    def _stoner_start(self, k, params):
+        """exchange = 'stoner': a start for I_<El>_<x> - a least-squares I over the classes of a class fit
+        (delta_spin_orbit<n>_<El>_<x>: I = Σ Δ_n m_n / Σ m_n²), else Δ / |m_ref| from a global fit (m_ref = the
+        largest class moment of the element: the bulk-like, pristine-like sites) - or for a global delta_spin_<El>_<x>
+        kept by stoner_orbitals, the mean of a class fit's values. None if nothing fits."""
+        am = getattr(self, "class_abs_moments", None) or {}
+        sym = self._site_elements()
+        mI = _STONER_KEY.match(k)
+        el, x = (mI.group(1), mI.group(2)) if mI else (None, None)
+        if not mI:
+            if global_exchange_key(k) is not None or not k.startswith("delta_spin_"):
+                return None
+            el, _, x = k[len("delta_spin_"):].partition("_")
+        reps = sorted({int(e) for i, e in enumerate(self.eq_site_map) if sym[i] == el})
+        cls = []
+        for n in reps:
+            for xx in (x, _family_of(x)):
+                ck = f"delta_spin_orbit{n}_{el}_{xx}"
+                if ck in params:
+                    cls.append((am.get(n, 0.0), float(params[ck])))
+                    break
+        if not mI:
+            return float(np.mean([d for _, d in cls])) if cls else None
+        mm = np.array([c[0] for c in cls])
+        if cls and float((mm ** 2).sum()) > 0:
+            return float((mm * np.array([c[1] for c in cls])).sum() / (mm ** 2).sum())
+        for g in (f"delta_spin_{el}_{x}", f"delta_spin_{el}_{_family_of(x)}"):
+            if g in params:
+                mref = max([am.get(n, 0.0) for n in reps] or [0.0])
+                return float(params[g]) / mref if mref > 0 else None
+        return None
+
     def class_start(self, params):
         """Values for this model's per-class keys from a parameter set made with coarser classes or the global
         exchange (site_classes = 'magnetic', exchange = 'class'): a class split off by the moments takes its
@@ -2814,9 +2965,15 @@ class SKFitter:
         model gives exactly the bands of the coarser one. Returns {param key: value} for the keys it can fill."""
         out = {}
         seq = getattr(self, "structure_eq_site_map", None)
+        stoner = getattr(self, "exchange", "global") == "stoner"
         for k in self._get_param_keys():
             if k in params:
                 continue
+            if stoner:
+                v = self._stoner_start(k, params)
+                if v is not None:
+                    out[k] = v
+                    continue
             m = re.match(r"^(e_orbit|e_mix|delta_spin_orbit)(\d+)_(.+)$", k)
             if m and seq is not None and int(m.group(2)) < len(seq):
                 sk_ = f"{m.group(1)}{int(seq[int(m.group(2))])}_{m.group(3)}"
@@ -2918,6 +3075,8 @@ class SKFitter:
                 orbit_key = f"e_orbit{eq_rep}_{elem}_{sub}"
                 site_key = f"e_site{site_idx}_{elem}_{sub}"
                 sk_dict[site_key] = sk_dict[orbit_key]
+        if getattr(self, "exchange", "global") == "stoner" and self.is_magnetic:
+            sk_dict.update(self.stoner_class_deltas(sk_dict))      # the per-class Δ (saved with the fit)
 
         hopping_keys = self._get_required_hopping_keys()
         if self._shell_mode():
@@ -3355,8 +3514,20 @@ class SKFitter:
                     fam_a = self.FAMILY_MAP[sub_a]
                     dim_a = self.SUB_ORBITALS[sub_a]['dim']
                     
-                    delta_key = self._site_exchange_key(site_idx, elem, sub_a, mags, xmode)
-                    delta_val = sk_params.get(delta_key, 0.0) if delta_key else 0.0
+                    if xmode == "stoner":            # Δ = I × |m_class| (derived class keys win: saved models)
+                        pk, _ = self._stoner_x(elem, sub_a, mags)
+                        ck = class_exchange_key(elem, sub_a, mags, self.eq_site_map[site_idx]) if pk else None
+                        if pk is None:
+                            delta_val = 0.0
+                        elif ck in sk_params:
+                            delta_val = sk_params[ck]
+                        elif pk.startswith("I_"):
+                            delta_val = sk_params.get(pk, 0.0) * self._class_abs_m(site_idx)
+                        else:
+                            delta_val = sk_params.get(pk, 0.0)
+                    else:
+                        delta_key = self._site_exchange_key(site_idx, elem, sub_a, mags, xmode)
+                        delta_val = sk_params.get(delta_key, 0.0) if delta_key else 0.0
                     nx, ny, nz = (float(c) for c in dirs[site_idx])           # moment direction n_i
 
                     if delta_val != 0.0:             # -(delta/2) n . sigma: with n = +z (delta > 0) spin up is the
@@ -4452,7 +4623,15 @@ class SKFitter:
             **({"site_classes": "magnetic", "moment_tol": float(self.moment_tol),
                 "site_class_map": [int(v) for v in self.eq_site_map]}
                if getattr(self, "site_classes", "structure") == "magnetic" else {}),
-            **({"exchange": "class"} if getattr(self, "exchange", "global") == "class" else {}),
+            **({"exchange": getattr(self, "exchange", "global")}
+               if getattr(self, "exchange", "global") != "global" else {}),
+            **({"stoner_orbitals": self.stoner_orbitals} if getattr(self, "exchange", "global") == "stoner"
+               and getattr(self, "stoner_orbitals", None) else {}),
+            **({"class_moments": {str(k): round(float(v), 6) for k, v in sorted(self.class_abs_moments.items())}}
+               if getattr(self, "exchange", "global") == "stoner" and getattr(self, "class_abs_moments", None)
+               else {}),
+            **({"fixed_eta": self.fixed_eta} if getattr(self, "hopping_mode", "decay") == "decay"
+               and not getattr(self, "fit_eta", True) and int(getattr(self, "n_neighbors", 1)) > 1 else {}),
             **({"moment_signs": list(self.site_moment_signs)} if any(v < 0 for v in getattr(self, "site_moment_signs", None) or ()) else {}),
             **({"moment_directions": [[round(float(c), 6) for c in d] for d in self.site_moment_dirs]}
                if any(abs(d[2]) < 1 - 1e-6 for d in (getattr(self, "site_moment_dirs", None) or ())) else {}),
@@ -4463,7 +4642,7 @@ class SKFitter:
         }
 
     # settings that are carried by the file rather than compared with this model
-    _ADOPTED_SETTINGS = ("onsite_mix_matrices", "moment_tol")      # (moment_tol: the class map is what counts)
+    _ADOPTED_SETTINGS = ("onsite_mix_matrices", "moment_tol", "class_moments", "fixed_eta")      # (moment_tol: the class map is what counts)
 
     def onsite_mix_matrices(self) -> dict:
         """{e_mix key: matrix (list)} on the representative (first) site of each class: what an e_mix value means.

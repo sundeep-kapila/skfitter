@@ -24,6 +24,7 @@ WORKFLOW = """
     projection_weights property_label property_tag run_fit_job run_property sk_tables suggest_orbitals
     validate_orbital_config update_sidecar read_sidecar starting_values fit_rmse default_bound default_initial
     config_from_settings param_group config_signature MODEL_OPTIONS site_class_rows site_class_lines
+    moment_advice fitter_moment_advice advice_lines exchange_lines
 """.split()
 STRUCTURE = ["neighbour_view", "param_map", "structure_view"]
 CORE = ["SKFitter", "normalise_extra_sites", "migrate_legacy_keys", "has_legacy_hoppings", "convert_legacy_hoppings",
@@ -31,12 +32,13 @@ CORE = ["SKFitter", "normalise_extra_sites", "migrate_legacy_keys", "has_legacy_
         # 1.1.1: site classes with moments, exchange per class
         "magnetic_site_classes", "snap_moments", "class_exchange_key", "global_exchange_key", "expand_global_exchange",
         "normalise_site_classes", "normalise_exchange", "read_vasp_outcar_moments", "DEFAULT_MOMENT_TOL",
-        "SITE_CLASS_MODES", "EXCHANGE_MODES"]
+        "SITE_CLASS_MODES", "EXCHANGE_MODES", "check_soc_orbitals", "stoner_key", "stoner_global_key"]
 # SKFitter methods used by PRAYOG (prayog_tb/sk.py on a SKFitter made with __new__, the server) and the CLI
 SKFITTER_METHODS = ["convert_legacy_params", "build_hamiltonian", "_get_param_keys", "_get_submatrix_hopping",
                     "_pair_shells", "_kpath_pieces", "_get_kpath_segments", "split_start", "load_optimised_params",
                     "read_param_file", "site_class_table", "class_moments", "class_start",
-                    "_compute_tb_bands", "_param_vec_to_dict"]
+                    "_compute_tb_bands", "_param_vec_to_dict", "shell_start_from_decay", "exchange_table",
+                    "stoner_class_deltas"]
 PARAMS = ["bundled_sets", "all_sets", "model_environment", "summary", "load_file", "save_file", "starting_values", "preview",
           "import_files", "empty_set", "edit_onsite", "ParamSetError", "Z_OF"]
 MODEL = ["SKModel", "TBModel", "load_model", "model_from_dict", "MODEL_SUFFIX", "SK_FORMAT", "TB_FORMAT"]
@@ -52,7 +54,13 @@ SIGNATURES = {
     ("workflow", "suggest_orbitals"): ["dft", "indices", "orbital_config", "cutoff", "fermi_weight", "fermi_window",
                                        "electrons_per_state", "min_model_weight", "projected_shells", "extra_sites"],
     ("structure", "neighbour_view"): ["meta", "cfg"],
-    ("core", "SKFitter"): ["site_classes", "exchange", "moment_tol", "site_moments", "moment_signs", "extra_sites"],
+    ("core", "SKFitter"): ["site_classes", "exchange", "moment_tol", "site_moments", "moment_signs", "extra_sites",
+                           "stoner_orbitals"],
+    ("core", "check_soc_orbitals"): ["soc_orbitals"],
+    ("core", "expand_global_exchange"): ["values", "keys"],
+    ("core", "SKFitter.shell_start_from_decay"): ["params", "fixed_eta"],
+    ("core", "SKFitter.load_optimised_params"): ["param_file", "strict"],
+    ("core", "SKFitter.class_start"): ["params"],
     ("core", "magnetic_site_classes"): ["structure", "moments", "symprec", "moment_tol"],
     ("workflow", "update_sidecar"): ["project_dir", "seed"],
     ("params", "all_sets"): ["enabled_only"],
@@ -91,7 +99,10 @@ def test_skfitter_methods():
 @pytest.mark.parametrize("where, params", list(SIGNATURES.items()))
 def test_signatures(where, params):
     module, name = where
-    sig = inspect.signature(getattr(_mods()[module], name))
+    obj = _mods()[module]
+    for part in name.split("."):                       # e.g. SKFitter.class_start
+        obj = getattr(obj, part)
+    sig = inspect.signature(obj)
     lost = [p for p in params if p not in sig.parameters]
     assert not lost, f"skfitter.{module}.{name} lost parameter(s) {lost}"
 
@@ -159,3 +170,49 @@ def test_integral_keys_and_shell_index():
     for m in ("_compute_tb_bands", "_param_vec_to_dict"):
         assert list(inspect.signature(getattr(SKFitter, m)).parameters)[1:] == (["params"] if m == "_compute_tb_bands"
                                                                                 else ["param_vec"])
+
+
+def test_exchange_modes_and_model_options():
+    from skfitter import core, workflow
+    assert core.EXCHANGE_MODES == ("global", "class", "stoner") and core.SITE_CLASS_MODES == ("structure", "magnetic")
+    assert core.normalise_exchange("Stoner") == "stoner" and core.normalise_site_classes(None) == "structure"
+    assert core.global_exchange_key("delta_spin_orbit8_Ni_d_eg") == "delta_spin_Ni_d_eg"
+    assert core.stoner_global_key("I_Ni_d_eg") == "delta_spin_Ni_d_eg"
+    for k in ("site_classes", "exchange", "moment_tol", "site_moments", "stoner_orbitals"):
+        assert k in workflow.MODEL_OPTIONS, k
+    assert "stoner" in workflow.MODEL_OPTIONS["exchange"]["values"]
+
+
+def test_class_start_file_settings_keys():
+    """PRAYOG's class-start file (<seed>_classes_fit.json): the saved fit's settings with this model's site_classes /
+    exchange / site_class_map / moment_tol (hopping_mode kept) and the parameters filled by class_start; SKFitter's
+    strict load_optimised_params must accept it. Also the fitter attributes and describe_fitter keys PRAYOG reads."""
+    import json
+    import os
+    import tempfile
+    import _paths as P
+    ref = os.path.join(P.ROOT, "examples", "mnte", "reference", "mnte_fit.json")
+    if not os.path.isfile(ref):
+        pytest.skip("examples/mnte not available")
+    import _examples_structure as X
+    from skfitter import workflow as J
+    from skfitter.core import SKFitter
+    cfg = {**X.cfg("mnte-qe"), "orbital_config": {"Mn": ["s", "dz2", "d_e1", "d_e2"], "Te": ["pz", "pxy"]},
+           "magnetic_orbitals": {"Mn": ["dz2", "d_e1", "d_e2"]}, "n_bands_below": 22, "n_bands_above": 8,
+           "n_neighbors": 5, "hopping_mode": "shell", "fit_eta": False, "fixed_eta": 2.5, "include_soc": False,
+           "site_classes": "magnetic", "exchange": "class", "site_moments": [4.5, -3.5, 0.0, 0.0]}
+    f = X.fitter("mnte-qe", cfg)
+    assert f.site_classes == "magnetic" and f.exchange == "class"
+    info = J.describe_fitter(f)["info"]
+    assert info["exchange"] == "class" and info["site_classes"]
+    snap = f._settings_snapshot()
+    keys = ("site_classes", "exchange", "site_class_map", "moment_tol", "hopping_mode")
+    assert all(k in snap for k in keys)
+    saved, metrics, settings = SKFitter.read_param_file(ref)
+    settings = {**settings, **{k: snap[k] for k in keys}}
+    params = {**saved, **f.class_start(saved)}
+    path = os.path.join(tempfile.mkdtemp(), "mnte_classes_fit.json")
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump({"metrics": metrics, "settings": settings, "parameters": params}, fh)
+    with J.captured(lambda *a, **k: None):
+        assert f.load_optimised_params(param_file=path, strict=True, verbose=False)
