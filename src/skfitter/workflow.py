@@ -349,10 +349,45 @@ def incar_site_moments(vrun, noncollinear: bool, n_sites: int):
     return None
 
 
+def magnetic_from_moments(meta: dict) -> dict:
+    """Magnetism of a DFT run from its site moments (meta['moments']: QE SCF / VASP MAGMOM) and its bands: any site
+    with |m| >= 0.5 μB (core.MAGNETIC_MOMENT_MIN) makes it magnetic, whatever the net moment. 'kind': 'spin-polarised'
+    (up and down bands differ), 'compensated' (spin-polarised run, equal up and down bands, site moments: e.g. NiO
+    with a vacancy that keeps the sublattices equivalent), 'non-collinear', 'non-magnetic'; also 'min' / 'max' |m|,
+    'net', 'sites', 'elements' (core.magnetism_from_moments) and 'text' (for info)."""
+    sk = get_skfitter()
+    sym = [s["symbol"] for s in meta.get("sites") or []]
+    mom = list(meta.get("moments") or [])
+    out = sk.magnetism_from_moments(mom, sym if len(sym) == len(mom) else None,
+                                    bands_differ=bool(meta.get("magnetic")), noncollinear=bool(meta.get("soc")))
+    if out["kind"] == "compensated":
+        out["text"] = (f"compensated (site moments ±{out['min']:.2f}–{out['max']:.2f} μB, net {out['net']:.2f})"
+                       if out["max"] - out["min"] > 5e-3 else
+                       f"compensated (site moments ±{out['max']:.2f} μB, net {out['net']:.2f})")
+    else:
+        out["text"] = {"spin-polarised": "yes", "non-collinear": "non-collinear",
+                       "non-magnetic": "no"}[out["kind"]]
+    return out
+
+
 def magnetic_possible(meta: dict) -> bool:
-    """Magnetic orbitals (exchange splitting) can be chosen: spin-polarised bands, or a non-collinear run with
-    moments in its MAGMOM (one list of spinor bands: magnetism does not show as up / down bands)."""
-    return bool(meta.get("magnetic") or (meta.get("soc") and any(abs(v) >= 0.5 for v in meta.get("moments") or [])))
+    """Magnetic orbitals (exchange splitting) can be chosen: spin-polarised bands, a non-collinear run with moments in
+    its MAGMOM (one list of spinor bands: magnetism does not show as up / down bands), or a compensated collinear run
+    (equal up and down bands, site moments >= 0.5 μB; magnetic_from_moments)."""
+    return bool(meta.get("magnetic") or magnetic_from_moments(meta)["magnetic"])
+
+
+def model_magnetic(meta: dict, cfg: dict) -> bool:
+    """Whether SKFitter builds a magnetic (two-channel) model for this run and set-up: spin-polarised bands; a
+    compensated run when site_classes = 'magnetic' and magnetic_orbitals are set (SKFitter 1.1.1's rule, kept so
+    that older set-ups give the same model); a non-collinear run with magnetic orbitals."""
+    if meta.get("magnetic"):
+        return True
+    info = magnetic_from_moments(meta)
+    if info["kind"] == "compensated":
+        return (str(cfg.get("site_classes") or "structure").lower() == "magnetic"
+                and bool(cfg.get("magnetic_orbitals")))
+    return bool(info["kind"] == "non-collinear" and cfg.get("magnetic_orbitals"))
 
 
 def vasp_kpoint_selection(vrun, kfrac) -> np.ndarray:
@@ -1348,17 +1383,29 @@ def all_dft_bands(dft: dict):
     return np.sort(np.hstack([up, dn]), axis=1) if dn is not None else up
 
 
-def dft_window(dft: dict, include_soc: bool, n_below: int, n_above: int):
-    """Indices of the DFT bands SKFitter would fit (mirrors SKFitter._load_vasp_data). None if NELECT unknown."""
+def dft_window(dft: dict, include_soc: bool, n_below: int, n_above: int, cfg: dict | None = None):
+    """Indices of the DFT bands SKFitter would fit (mirrors SKFitter's band selection). None if NELECT unknown.
+    ``cfg`` (the [model] set-up): with it, a compensated magnet that SKFitter models with both channels
+    (model_magnetic: site_classes = 'magnetic' and magnetic_orbitals) counts both spins, as the fit does; without
+    it, as before (the bands' own spin polarisation)."""
     meta = dft["meta"]
     if meta.get("nelect") is None:
         return None
+    magnetic = bool(meta["magnetic"])
+    compensated = False
+    if cfg is not None and not magnetic and not include_soc and model_magnetic(meta, cfg):
+        compensated = True
     E = all_dft_bands(dft)
+    if compensated:                                  # both channels, sorted per k (SKFitter: np.hstack + sort);
+        up = np.asarray(dft["E"]["up"], float)       # equal up and down bands may be kept once
+        dn = dft["E"].get("down")
+        E = np.sort(np.hstack([up, up if dn is None else np.asarray(dn, float)]), axis=1)
+        magnetic = True
     nb = E.shape[1]
-    polarised = bool(include_soc or meta["magnetic"])
+    polarised = bool(include_soc or magnetic)
     nocc = int(round(meta["nelect"])) if polarised else int(round(meta["nelect"] / 2.0))
     vbm = max(0, nocc - 1)
-    sf = 2 if (include_soc and not meta["magnetic"]) else 1
+    sf = 2 if (include_soc and not magnetic) else 1
     start = max(0, vbm - n_below * sf + 1)
     end = min(nb, vbm + n_above * sf + 1)
     return {"indices": list(range(start, end)), "vbm": vbm, "nbands_total": nb}

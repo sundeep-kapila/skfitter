@@ -48,7 +48,7 @@ class SKModel:
                  n_neighbors=1, soc=False, is_magnetic=False, non_orthogonal=False, moment_signs=None,
                  efermi=0.0, parent_sites=None, source=None, hopping_mode="decay", shell_distances=None,
                  onsite_mix=None, moment_dirs=None, pair_shells=None, soc_orbitals=None, magnetic_orbitals=None,
-                 site_classes="structure", exchange="global"):
+                 site_classes="structure", exchange="global", class_moments=None):
         self.lattice = np.asarray(lattice, dtype=float).reshape(3, 3)
         self.species = [str(s) for s in species]
         self.frac_coords = np.asarray(frac_coords, dtype=float).reshape(-1, 3)
@@ -93,6 +93,9 @@ class SKModel:
         # exchange: 'class' when the exchange splitting is per class (delta_spin_orbit<n>_<El>_<x>)
         self.site_classes = str(site_classes or "structure")
         self.exchange = str(exchange or "global")
+        # class_moments: {class representative: |m| (μB)} of a Stoner model (exchange = 'stoner'): Δ = I |m| even
+        # when the parameters carry only the I_* keys (fits also write the derived per-class Δ)
+        self.class_moments = ({int(k): float(v) for k, v in dict(class_moments).items()} if class_moments else None)
         if not (len(self.frac_coords) == len(self.site_orbitals) == len(self.eq_site_map) == n
                 == len(self.moment_signs) == len(self.parent_sites)):
             raise ValueError("SKModel: species, frac_coords, site_orbitals, eq_site_map, moment_signs and "
@@ -127,7 +130,9 @@ class SKModel:
                    soc_orbitals=getattr(fitter, "soc_orbitals", None),
                    magnetic_orbitals=getattr(fitter, "magnetic_orbitals", None) or None,
                    site_classes=getattr(fitter, "site_classes", "structure"),
-                   exchange=getattr(fitter, "exchange", "global"))
+                   exchange=getattr(fitter, "exchange", "global"),
+                   class_moments=getattr(fitter, "class_abs_moments", None)
+                   if getattr(fitter, "exchange", "global") == "stoner" else None)
 
     def to_dict(self) -> dict:
         settings = {"n_neighbors": self.n_neighbors, "soc": self.soc, "is_magnetic": self.is_magnetic,
@@ -147,6 +152,8 @@ class SKModel:
             settings["site_classes"] = self.site_classes
         if self.exchange != "global":
             settings["exchange"] = self.exchange
+        if self.class_moments:
+            settings["class_moments"] = {str(k): v for k, v in sorted(self.class_moments.items())}
         return {
             "format": FORMAT, "version": FORMAT_VERSION,
             "lattice": self.lattice.tolist(), "species": self.species, "frac_coords": self.frac_coords.tolist(),
@@ -191,7 +198,8 @@ class SKModel:
                    magnetic_orbitals=st.get("magnetic_orbitals"),
                    site_classes=st.get("site_classes", "structure"),
                    exchange=st.get("exchange") or ("class" if any(str(k).startswith("delta_spin_orbit")
-                                                                  for k in data["params"]) else "global"))
+                                                                  for k in data["params"]) else "global"),
+                   class_moments=st.get("class_moments"))
 
     def save(self, path: str) -> str:
         d = os.path.dirname(path)
@@ -349,7 +357,7 @@ class SKModel:
         f.neighbor_list = []                      # build_hamiltonian then gives the on-site terms only
         f.onsite_mix_terms = [list(site.items()) for site in self.onsite_mix] if self.onsite_mix else None
         f.soc_orbitals = self.soc_orbitals                # which blocks carry which lambda (as in the fit)
-        f.exchange = self.exchange                        # one exchange splitting per class, or per element
+        f.set_exchange(self.exchange, self.class_moments)  # one exchange splitting per class, or per element
         f.site_classes = self.site_classes
         if self.magnetic_orbitals:
             f.magnetic_orbitals = self.magnetic_orbitals  # else build_hamiltonian reads them from the delta keys
@@ -466,7 +474,7 @@ class SKModel:
                        pair_shells=self.shells_of_pairs, onsite_mix=mix if self.onsite_mix else None,
                        moment_dirs=dirs if self.moment_dirs else None, soc_orbitals=self.soc_orbitals,
                        magnetic_orbitals=self.magnetic_orbitals, site_classes=self.site_classes,
-                       exchange=self.exchange)
+                       exchange=self.exchange, class_moments=self.class_moments)
 
 
 def dft_path_points(fitter) -> list:

@@ -1015,6 +1015,33 @@ def stoner_global_key(key):
     return f"delta_spin_{m.group(1)}_{m.group(2)}" if m else None
 
 
+MAGNETIC_MOMENT_MIN = 0.5         # μB: a site moment at least this large makes a run magnetic (collinear, any net)
+
+
+def magnetism_from_moments(moments, symbols=None, bands_differ=None, noncollinear=False,
+                           threshold=MAGNETIC_MOMENT_MIN):
+    """What the DFT site moments (μB, one per site) say about magnetism: {'magnetic': any |m| >= threshold, 'kind':
+    'spin-polarised' (up and down bands differ), 'compensated' (spin-polarised run with equal up and down bands and
+    such moments: a compensated antiferromagnet), 'non-collinear', or 'non-magnetic'; 'min' / 'max' (|m| over the
+    magnetic sites), 'net' (sum of all site moments), 'sites' (indices), 'elements'}. ``bands_differ``: whether the
+    run's up and down bands differ (None: unknown)."""
+    m = [0.0 if v is None else float(v) for v in (moments or [])]
+    big = [i for i, v in enumerate(m) if abs(v) >= threshold]
+    out = {"magnetic": bool(big) or bool(bands_differ), "sites": big, "net": float(sum(m)),
+           "min": min((abs(m[i]) for i in big), default=None), "max": max((abs(m[i]) for i in big), default=None),
+           "elements": sorted({symbols[i] for i in big}) if symbols is not None else None}
+    if noncollinear:
+        out["kind"] = "non-collinear" if big else "non-magnetic"
+        out["magnetic"] = bool(big)
+    elif bands_differ:
+        out["kind"] = "spin-polarised"
+    elif big:
+        out["kind"] = "compensated"
+    else:
+        out["kind"] = "non-magnetic"
+    return out
+
+
 def normalise_site_classes(value):
     """'structure' (default: classes from the crystal alone, as before 1.1.1) or 'magnetic' (moments included)."""
     v = "structure" if value in (None, "", False) else str(value).strip().lower()
@@ -2211,6 +2238,22 @@ class SKFitter:
               f"{n_m} classes ({n_s} from the structure alone), {info['n_operations']} operations "
               f"({info['n_antiunitary']} with time reversal)")
 
+    SOC_WITHOUT_SOC_DATA = ("spin-orbit needs a DFT run with spin-orbit (noncollinear); this run has none: "
+                            "set soc = false (include_soc=False) or fit bands of a spin-orbit run")
+
+    def _check_soc_data(self, bands_differ):
+        """include_soc on a DFT run without spin-orbit coupling: an error when its up and down bands are the same
+        (non-spin-polarised, or a compensated magnet) - the model doubles the bands the data has once, so the window
+        is wrong, and λ is not in the data; a warning for a collinear run with different up and down bands (the
+        window works, but λ is still not determined by the data)."""
+        if not self.soc or getattr(self, "noncollinear_dft", False):
+            return
+        if not bands_differ:
+            raise ValueError(self.SOC_WITHOUT_SOC_DATA)
+        print("[WARN] λ is not determined by this DFT run (no spin-orbit): spin-orbit coupling on a collinear "
+              "spin-polarised run fits λ to bands that carry no spin-orbit splitting.")
+        warnings.warn("λ is not determined by this DFT run (no spin-orbit)", stacklevel=3)
+
     def _compensated_magnet(self):
         """site_classes = 'magnetic' and a spin-polarised run whose up and down bands coincide (a compensated
         antiferromagnet, e.g. NiO with a vacancy that keeps the sublattices equivalent): with moments on the
@@ -2218,9 +2261,10 @@ class SKFitter:
         degenerate channel. Before 1.1.1 - and with site_classes = 'structure' - such data gave a non-magnetic model."""
         if getattr(self, "site_classes", "structure") != "magnetic" or not self.magnetic_orbitals:
             return False
-        mom = (getattr(self, "magnetic_classes", None) or {}).get("moments") or []
-        big = [i for i, m in enumerate(mom) if abs(m) >= self.moment_tol
-               and self.structure[i].specie.symbol in self.magnetic_orbitals]
+        mom, _ = self.class_moments()
+        sym = self._site_elements()
+        info = magnetism_from_moments(mom, sym, bands_differ=False)
+        big = [i for i in info["sites"] if sym[i] in self.magnetic_orbitals]
         if big:
             print(f"[INFO] Spin-polarised data with equal up and down bands and moments on {len(big)} sites: a "
                   "compensated magnet. Magnetic mode ENABLED (site_classes = 'magnetic').")
@@ -2314,6 +2358,17 @@ class SKFitter:
                 if v is not None:
                     r["delta"][x] = float(v)
         return [rows[k] for k in sorted(rows)]
+
+    def set_exchange(self, exchange, class_moments=None):
+        """The exchange mode of a model object built without __init__ (SKFitter.__new__, as skfitter.model.sk and
+        PRAYOG's prayog_tb.sk do): 'global', 'class' or 'stoner', and for 'stoner' the class moments {class
+        representative: |m| (μB)} so that I_<El>_<x> keys alone give Δ = I |m|. Without it, build_hamiltonian
+        reads the mode from the parameter names (delta_spin_orbit<n>_* -> per class), and a Stoner model needs the
+        derived per-class keys that fits write into their parameters."""
+        self.exchange = normalise_exchange(exchange)
+        if class_moments is not None:
+            self.class_abs_moments = {int(k): float(v) for k, v in dict(class_moments).items()}
+        return self
 
     def _site_exchange_key(self, site_idx, elem, sub, mags, mode=None):
         """The exchange parameter of subshell ``sub`` on site ``site_idx``: delta_spin_<El>_<x> (exchange =
@@ -2479,6 +2534,8 @@ class SKFitter:
                 print("[INFO] VASP Data shows distinct spin bands. Magnetic mode ENABLED.")
             elif self._compensated_magnet():
                 self.is_magnetic = True
+        self._check_soc_data(Spin.down in eigen_dict and not np.allclose(
+            eigen_dict[Spin.up][:, :, 0], eigen_dict[Spin.down][:, :, 0], atol=1e-4))
         
         if Spin.up in eigen_dict:
             up_energies = eigen_dict[Spin.up][:, :, 0] - self.efermi
@@ -2619,6 +2676,7 @@ class SKFitter:
                 print("[INFO] Quantum ESPRESSO data shows distinct spin bands (lsda). Magnetic mode ENABLED.")
             elif self._compensated_magnet():
                 self.is_magnetic = True
+        self._check_soc_data(down is not None and (down.shape != up.shape or not np.allclose(up, down, atol=1e-4)))
         all_dft_energies = np.sort(np.hstack([up, down]), axis=1) if self.is_magnetic else up
 
         self.kpoints = np.asarray(data["kpoints_cart"], float)
@@ -3383,7 +3441,9 @@ class SKFitter:
 
         return 0.5 * (S_full + S_full.conj().T)
 
-    def build_hamiltonian(self, k_vec, sk_params):
+    def build_hamiltonian(self, k_vec, sk_params, onsite_only=False):
+        """H(k) of the model with the parameters ``sk_params`` (D x D); ``onsite_only``: the on-site terms only
+        (energies, on-site mixing, spin-orbit, exchange), as with no bonds."""
         N = self.base_dim
         H0 = np.zeros((N, N), dtype=complex)
 
@@ -3410,7 +3470,7 @@ class SKFitter:
                         m = M.shape[0]
                         H0[site_offset:site_offset + m, site_offset:site_offset + m] += v * M
 
-        for nb in self.neighbor_list:
+        for nb in (() if onsite_only else self.neighbor_list):
             site_i = nb['i']
             site_j = nb['j']
             R_vec = nb['d_vec']   
@@ -3624,10 +3684,8 @@ class SKFitter:
         scatter = csr_matrix((np.ones(len(rows)), (np.asarray(rows, int), np.asarray(cols, int))),
                              shape=(max(nb, 1) * P * P, N * N))
 
-        static_keys = self._get_unique_onsite_keys()      # on-site energies, lambda_*, delta_spin_*
-        L = np.zeros((len(static_keys), D, D), dtype=complex)
-        for ik, key in enumerate(static_keys):
-            L[ik] = self.build_hamiltonian(np.zeros(3), {key: 1.0})
+        static_keys = self._get_unique_onsite_keys()      # on-site energies, lambda_*, delta_spin_*, I_*
+        L_pos, L_sparse = self._onsite_static_matrices(static_keys, D)
 
         d_vec = np.array([b['d_vec'] for b in bonds], dtype=float).reshape(nb, 3)
         r = np.linalg.norm(d_vec, axis=1)
@@ -3641,7 +3699,7 @@ class SKFitter:
             "A2": A.reshape(len(keys), nb, P * P), "scatter": scatter,
             "eta_names": [f"eta_{b}" for b in bond_types],
             "eta_s_names": [f"eta_s_{b}" for b in bond_types],
-            "static_keys": static_keys, "L": L,
+            "static_keys": static_keys, "L_pos": L_pos, "L_sparse": L_sparse,
             "d_vec": d_vec, "ratio": (d0 / r) if nb else r,
             "use_eta": bool(self.n_neighbors > 1 and nb and d0.min() > 1e-4),
             "phase_full": phase_full,
@@ -3652,6 +3710,32 @@ class SKFitter:
         }
         self._active = None
         return self._fast
+
+    def _onsite_static_matrices(self, static_keys, D):
+        """The on-site terms of each static parameter (energies, mixing, spin-orbit, exchange; build_hamiltonian with
+        that parameter at 1 and no bonds), stored sparse: ((rows, cols) of every entry any of them uses, a
+        (n_keys, n_entries) sparse matrix of their values). A dense (n_keys, D, D) array needs n_keys x D^2 x 16
+        bytes - 6 GB for a 1512-state NiO supercell with 167 keys."""
+        from scipy.sparse import csr_matrix
+        trip = []
+        for ik, key in enumerate(static_keys):
+            M = self.build_hamiltonian(np.zeros(3), {key: 1.0}, onsite_only=True)
+            r, c = np.nonzero(M)
+            trip.append((ik, r, c, M[r, c]))
+        if not trip or not any(len(t[1]) for t in trip):
+            return (np.zeros(0, int), np.zeros(0, int)), csr_matrix((len(static_keys), 0), dtype=complex)
+        flat = np.concatenate([t[1] * D + t[2] for t in trip])
+        uniq, inv = np.unique(flat, return_inverse=True)
+        rows = np.concatenate([np.full(len(t[1]), t[0]) for t in trip])
+        vals = np.concatenate([t[3] for t in trip]).astype(complex)
+        L = csr_matrix((vals, (rows, inv.ravel())), shape=(len(static_keys), len(uniq)))
+        return (uniq // D, uniq % D), L
+
+    FAST_CHUNK_BYTES = 256 * 2 ** 20     # H(k) built at once: k-points per batch so that ~4 copies of H fit in this
+
+    def _k_batch(self):
+        D = int(self._fast["D"])
+        return max(1, int(self.FAST_CHUNK_BYTES // (4 * 16 * D * D)))
 
     def _fast_weights(self, params, overlap=False):
         """v0 * (d0/r)^eta for every (integral, bond): shape (n_keys, n_bonds)."""
@@ -3700,9 +3784,10 @@ class SKFitter:
             H = np.zeros((H0.shape[0], D, D), dtype=complex)
             H[:, :N, :N] = H0
             H[:, N:, N:] = H0
-        if fm["L"].shape[0]:
-            pv = np.array([params.get(k, 0.0) for k in fm["static_keys"]])
-            H = H + np.tensordot(pv, fm["L"], axes=1)[None]
+        if len(fm["static_keys"]) and len(fm["L_pos"][0]):     # on-site terms: only their non-zero entries
+            pv = np.array([params.get(k, 0.0) for k in fm["static_keys"]], dtype=complex)
+            r, c = fm["L_pos"]
+            H[:, r, c] += np.asarray(fm["L_sparse"].T @ pv).ravel()[None, :]
         H = 0.5 * (H + H.conj().transpose(0, 2, 1))
 
         S = None
@@ -3754,7 +3839,14 @@ class SKFitter:
         return self.OVERLAP_PENALTY * np.maximum(0.0, floor - lam)
 
     def _fast_bands(self, params, phase):
-        """All D eigenvalues (ascending) at every k of `phase`."""
+        """All D eigenvalues (ascending) at every k of `phase`, in batches of k (_k_batch) for large cells."""
+        nb = self._k_batch()
+        if phase.shape[0] > nb:
+            return np.concatenate([self._fast_bands_batch(params, phase[s:s + nb])
+                                   for s in range(0, phase.shape[0], nb)], axis=0)
+        return self._fast_bands_batch(params, phase)
+
+    def _fast_bands_batch(self, params, phase):
         H, S = self._fast_H_S(params, phase, self.non_orthogonal)
         if S is not None:                                  # generalised problem via batched Cholesky
             L = np.linalg.cholesky(S)                      # raises LinAlgError if S is not positive definite
@@ -4046,6 +4138,13 @@ class SKFitter:
     SPIN_DEGENERATE = 2e-3      # eV: a model state this close to a neighbour has no defined spin (smooth cut-off)
 
     def _model_spins(self, params, phase):
+        nb = self._k_batch()
+        if phase.shape[0] > nb:
+            parts = [self._model_spins_batch(params, phase[s:s + nb]) for s in range(0, phase.shape[0], nb)]
+            return np.concatenate([p[0] for p in parts]), np.concatenate([p[1] for p in parts])
+        return self._model_spins_batch(params, phase)
+
+    def _model_spins_batch(self, params, phase):
         """(all eigenvalues (nk, D), <sigma_x,y,z> (nk, n_target, 3) of the target bands) at the phases `phase`. The
         spin operator of a non-orthogonal model is sigma (x) S0 in its own basis (S is the same for both spins), so
         <sigma> = c^+ (sigma (x) S0) c with the generalised eigenvectors c (c^+ S c = 1)."""
@@ -4644,6 +4743,46 @@ class SKFitter:
     # settings that are carried by the file rather than compared with this model
     _ADOPTED_SETTINGS = ("onsite_mix_matrices", "moment_tol", "class_moments", "fixed_eta")      # (moment_tol: the class map is what counts)
 
+    def _subshell_index(self, subs, order):
+        """Basis positions of the subshells ``subs`` (a site's orbital list) laid out in the order ``order``."""
+        pos, off = {}, 0
+        for sub in order:
+            d = self.SUB_ORBITALS[sub]["dim"]
+            pos[sub] = list(range(off, off + d))
+            off += d
+        return [i for sub in subs for i in pos[sub]]
+
+    def align_saved_settings(self, settings, source=None):
+        """A saved fit's settings with its per-site orbital lists put in this model's order when they are the same
+        sets in another order (a front end that lists orbitals in its own order: parameter names do not depend on
+        it). What the file stores by basis position - the on-site mixing matrices of each class representative - is
+        permuted to match. Other differences are left for the strict check to report."""
+        if not settings or "orbitals" not in settings:
+            return settings
+        saved = [list(o) for o in settings["orbitals"]]
+        mine = [list(o) for o in self.site_orbitals]
+        if saved == mine or len(saved) != len(mine) or any(sorted(a) != sorted(b) for a, b in zip(saved, mine)):
+            return settings
+        out = dict(settings)
+        out["orbitals"] = mine
+        mats = settings.get("onsite_mix_matrices")
+        if mats:
+            new = {}
+            for k, M in mats.items():
+                m = re.match(r"^e_mix(\d+)_", k)
+                i = int(m.group(1)) if m else None
+                M = np.asarray(M, float)
+                if i is not None and i < len(mine) and saved[i] != mine[i]:
+                    idx = self._subshell_index(mine[i], saved[i])
+                    M = M[np.ix_(idx, idx)]
+                new[k] = M.tolist()
+            out["onsite_mix_matrices"] = new
+        if source:
+            n = sum(a != b for a, b in zip(saved, mine))
+            print(f"[INFO] {source}: orbital order of {n} site(s) differs from this model's (same orbitals); "
+                  "aligned to this model.")
+        return out
+
     def onsite_mix_matrices(self) -> dict:
         """{e_mix key: matrix (list)} on the representative (first) site of each class: what an e_mix value means.
         The other sites' matrices follow from it by symmetry, so this fixes the whole model."""
@@ -4777,6 +4916,7 @@ class SKFitter:
             print(f"[WARN] No parameters found in {path}.")
             return False
         saved = self.convert_legacy_params(saved, settings)
+        settings = self.align_saved_settings(settings, path if verbose else None)
 
         # 1. Model-setting consistency (only verifiable if the file recorded them)
         if settings:

@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.1.3 (2026-11-17)
+
+Fixes from PRAYOG testing and the NiO 10% set-up. Backward compatible: 1.1.2 fits and configurations give the same
+results, except that spin-orbit on DFT bands without spin-orbit now stops with an error (S1).
+
+- Memory of large cells (S2): the on-site, exchange, Stoner, spin-orbit and on-site mixing terms of the fast model are
+  stored as their non-zero entries (a sparse (keys x entries) matrix) instead of a dense (keys, D, D) array (6.1 GB for
+  the 10% NiO cell: 167 keys, D = 1512), built with `build_hamiltonian(..., onsite_only=True)` (no bond loop; seconds
+  instead of minutes), and added to H(k) entry by entry. H(k) is built in batches of k-points (`_k_batch`, about
+  256 MB at a time) in `_fast_bands` (fit, check, fit_error_report) and the spin-texture evaluation.
+- Spin-orbit on a DFT run without spin-orbit (S1): with `soc = true` (include_soc) and up and down bands that are the
+  same (non-spin-polarised or compensated), SKFitter stops: "spin-orbit needs a DFT run with spin-orbit
+  (noncollinear); this run has none" (the model doubled bands the data has once: empty conduction bands or no window
+  were fitted). On a collinear magnet with different up and down bands it fits and warns "λ is not determined by this
+  DFT run (no spin-orbit)".
+- Compensated magnets (S4): `workflow.magnetic_from_moments(meta)` (core.magnetism_from_moments) decides magnetism
+  from the site moments (any |m| >= 0.5 μB; net may be 0): kind spin-polarised / compensated / non-collinear /
+  non-magnetic, range and net moment. Used by `info` ("magnetic: compensated (site moments ±1.61–1.68 μB, net
+  0.00)"), `magnetic_possible` (now True for compensated runs), `workflow.model_magnetic(meta, cfg)` and
+  `dft_window(..., cfg)`, which counts both spins when SKFitter models the run with both channels (NiO 3%: 444 below /
+  260 above, as the fit), and by the fitter's compensated-magnet rule (unchanged: site_classes = "magnetic" with
+  magnetic_orbitals). `character --suggest` passes the set-up.
+- Orbital order (S6): a saved fit loads strictly into a model whose sites list the same orbitals in another order
+  (`SKFitter.align_saved_settings`; on-site mixing matrices permuted to the model's order).
+- Spin-orbit per subshell (S3): λ blocks between a listed subshell and an unlisted one of the same family stay (they
+  are that subshell's spin-orbit coupling; L vanishes inside dz2 / e_g); documented and tested.
+- Lightweight models (S5): `SKFitter.set_exchange(exchange, class_moments)` for objects made with `__new__`;
+  `SKModel` keeps the class moments of a Stoner model (`class_moments` in the file) and passes them on.
+  test_api_stability covers the derived per-class keys of a Stoner model, class mode from the parameter names on an
+  object without `exchange`, the explicit interface, and the new helpers.
+
 ## 1.1.2 (2026-11-15)
 
 Fitting-side additions for magnets whose moments vary from site to site. All opt-in; the defaults give the 1.1.1

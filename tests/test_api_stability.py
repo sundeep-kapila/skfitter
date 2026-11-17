@@ -24,7 +24,8 @@ WORKFLOW = """
     projection_weights property_label property_tag run_fit_job run_property sk_tables suggest_orbitals
     validate_orbital_config update_sidecar read_sidecar starting_values fit_rmse default_bound default_initial
     config_from_settings param_group config_signature MODEL_OPTIONS site_class_rows site_class_lines
-    moment_advice fitter_moment_advice advice_lines exchange_lines
+    moment_advice fitter_moment_advice advice_lines exchange_lines magnetic_from_moments magnetic_possible
+    model_magnetic dft_window
 """.split()
 STRUCTURE = ["neighbour_view", "param_map", "structure_view"]
 CORE = ["SKFitter", "normalise_extra_sites", "migrate_legacy_keys", "has_legacy_hoppings", "convert_legacy_hoppings",
@@ -32,13 +33,15 @@ CORE = ["SKFitter", "normalise_extra_sites", "migrate_legacy_keys", "has_legacy_
         # 1.1.1: site classes with moments, exchange per class
         "magnetic_site_classes", "snap_moments", "class_exchange_key", "global_exchange_key", "expand_global_exchange",
         "normalise_site_classes", "normalise_exchange", "read_vasp_outcar_moments", "DEFAULT_MOMENT_TOL",
-        "SITE_CLASS_MODES", "EXCHANGE_MODES", "check_soc_orbitals", "stoner_key", "stoner_global_key"]
+        "SITE_CLASS_MODES", "EXCHANGE_MODES", "check_soc_orbitals", "stoner_key", "stoner_global_key",
+        "magnetism_from_moments", "MAGNETIC_MOMENT_MIN", "soc_key"]
 # SKFitter methods used by PRAYOG (prayog_tb/sk.py on a SKFitter made with __new__, the server) and the CLI
 SKFITTER_METHODS = ["convert_legacy_params", "build_hamiltonian", "_get_param_keys", "_get_submatrix_hopping",
                     "_pair_shells", "_kpath_pieces", "_get_kpath_segments", "split_start", "load_optimised_params",
                     "read_param_file", "site_class_table", "class_moments", "class_start",
                     "_compute_tb_bands", "_param_vec_to_dict", "shell_start_from_decay", "exchange_table",
-                    "stoner_class_deltas"]
+                    "stoner_class_deltas", "set_exchange", "align_saved_settings", "_onsite_static_matrices",
+                    "_fast_H_S", "_fast_bands"]
 PARAMS = ["bundled_sets", "all_sets", "model_environment", "summary", "load_file", "save_file", "starting_values", "preview",
           "import_files", "empty_set", "edit_onsite", "ParamSetError", "Z_OF"]
 MODEL = ["SKModel", "TBModel", "load_model", "model_from_dict", "MODEL_SUFFIX", "SK_FORMAT", "TB_FORMAT"]
@@ -61,6 +64,10 @@ SIGNATURES = {
     ("core", "SKFitter.shell_start_from_decay"): ["params", "fixed_eta"],
     ("core", "SKFitter.load_optimised_params"): ["param_file", "strict"],
     ("core", "SKFitter.class_start"): ["params"],
+    ("core", "SKFitter.build_hamiltonian"): ["k_vec", "sk_params", "onsite_only"],
+    ("core", "SKFitter.set_exchange"): ["exchange", "class_moments"],
+    ("workflow", "dft_window"): ["dft", "include_soc", "n_below", "n_above", "cfg"],
+    ("workflow", "magnetic_from_moments"): ["meta"],
     ("core", "magnetic_site_classes"): ["structure", "moments", "symprec", "moment_tol"],
     ("workflow", "update_sidecar"): ["project_dir", "seed"],
     ("params", "all_sets"): ["enabled_only"],
@@ -216,3 +223,65 @@ def test_class_start_file_settings_keys():
         json.dump({"metrics": metrics, "settings": settings, "parameters": params}, fh)
     with J.captured(lambda *a, **k: None):
         assert f.load_optimised_params(param_file=path, strict=True, verbose=False)
+
+
+def _stoner_mnte():
+    import os
+    import _paths as P
+    ref = os.path.join(P.ROOT, "examples", "mnte", "reference", "mnte_fit.json")
+    if not os.path.isfile(ref):
+        pytest.skip("examples/mnte not available")
+    import _examples_structure as X
+    from skfitter.core import SKFitter
+    cfg = {**X.cfg("mnte-qe"), "orbital_config": {"Mn": ["s", "dz2", "d_e1", "d_e2"], "Te": ["pz", "pxy"]},
+           "magnetic_orbitals": {"Mn": ["dz2", "d_e1", "d_e2"]}, "n_bands_below": 22, "n_bands_above": 8,
+           "n_neighbors": 5, "hopping_mode": "shell", "fit_eta": False, "fixed_eta": 2.5, "include_soc": False,
+           "site_classes": "magnetic", "exchange": "stoner", "site_moments": [4.5, -3.5, 0.0, 0.0]}
+    f = X.fitter("mnte-qe", cfg)
+    saved = SKFitter.read_param_file(ref)[0]
+    return f, {**saved, **f.class_start(saved)}
+
+
+def test_stoner_derived_class_keys_and_lightweight_models():
+    """What PRAYOG's prayog_tb.sk relies on (open issue S5): (1) a Stoner model's parameter dict (opt_params, as
+    _param_vec_to_dict and fits write it) carries the derived per-class keys delta_spin_orbit<class>_<El>_<x> =
+    I x |m_class|; (2) build_hamiltonian on an SKFitter made with __new__ and NO exchange attribute reads class mode
+    from those keys; (3) the explicit interface set_exchange("stoner", class moments) gives the same H from the
+    I_* keys alone."""
+    import numpy as np
+    from skfitter.core import SKFitter
+    f, p = _stoner_mnte()
+    pv = f._param_vec_to_dict(np.array([p[k] for k in f._get_param_keys()]))
+    for n, m in ((0, 4.5), (1, 3.5)):
+        for x in ("dz2", "d_e1", "d_e2"):
+            assert pv[f"delta_spin_orbit{n}_Mn_{x}"] == pytest.approx(m * pv[f"I_Mn_{x}"])
+    H = f.build_hamiltonian(np.zeros(3), pv, onsite_only=True)
+
+    def light():
+        g = object.__new__(SKFitter)
+        for a in ("structure", "site_orbitals", "site_offsets", "site_dims", "base_dim", "total_dim", "eq_site_map",
+                  "soc", "is_magnetic", "non_orthogonal", "n_neighbors", "d0", "hopping_mode", "site_moment_signs",
+                  "magnetic_orbitals"):
+            setattr(g, a, getattr(f, a))
+        g.site_moment_dirs, g.neighbor_list, g.onsite_mix_terms, g.soc_orbitals = None, [], None, None
+        return g
+    g = light()
+    assert not hasattr(g, "exchange")
+    assert np.allclose(g.build_hamiltonian(np.zeros(3), pv), H, atol=1e-12)            # class mode from the keys
+    only_i = {k: v for k, v in pv.items() if not k.startswith("delta_spin_orbit")}
+    g2 = light().set_exchange("stoner", f.class_abs_moments)
+    assert np.allclose(g2.build_hamiltonian(np.zeros(3), only_i), H, atol=1e-12)       # explicit interface
+    from skfitter.model.sk import SKModel
+    m = SKModel.from_dict(SKModel.from_fitter(f, params=only_i).to_dict())
+    assert m.class_moments == {int(k): v for k, v in f.class_abs_moments.items()}
+
+
+def test_magnetic_from_moments_helper():
+    from skfitter import workflow as J
+    meta = {"sites": [{"symbol": "Ni"}, {"symbol": "Ni"}, {"symbol": "O"}], "moments": [1.61, -1.61, 0.01],
+            "magnetic": False, "soc": False}
+    info = J.magnetic_from_moments(meta)
+    assert info["kind"] == "compensated" and info["magnetic"] and info["elements"] == ["Ni"]
+    assert info["text"] == "compensated (site moments ±1.61 μB, net 0.01)"
+    for k in ("magnetic", "kind", "min", "max", "net", "sites", "elements", "text"):
+        assert k in info

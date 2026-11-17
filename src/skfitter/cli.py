@@ -313,6 +313,7 @@ def _adopt_mix_basis(fitter, prev, prev_settings, source):
     """A previous fit's e_mix values mean its own on-site mixing matrices: give this model those matrices (saved with
     the fit; for an older file, the SVD basis it was made with). Nothing to do if either model has no mixing."""
     if any(getattr(fitter, "onsite_mix_terms", None) or []) and any(k.startswith("e_mix") for k in prev):
+        prev_settings = fitter.align_saved_settings(prev_settings)       # orbitals listed in another order
         if not fitter.adopt_onsite_mix_basis((prev_settings or {}).get("onsite_mix_matrices"), source):
             raise ConfigError(f"{source}: its on-site mixing terms do not match this model's")
 
@@ -489,7 +490,7 @@ def cmd_info(conf, args, log):
     _say(f"DFT       {conf['code']}: {len(dft['kcart'])} k-points on the path "
          f"{'-'.join(dft.get('tick_labels') or [])}, E_F = {m.get('efermi', float('nan')):.4f} eV, "
          f"NELECT = {m.get('nelect')}, SOC {'yes' if m.get('soc') else 'no'}, "
-         f"magnetic {'yes' if m.get('magnetic') else ('non-collinear' if J.magnetic_possible(m) else 'no')}, "
+         f"magnetic: {J.magnetic_from_moments(m)['text']}, "
          f"projections {'yes' if dft.get('P') else 'no'}")
     for n in conf.get("notes") or []:
         _say(f"Note      {n}")
@@ -616,7 +617,7 @@ def _suggest_orbitals(conf, args, dft, log):
     from skfitter import workflow as J
     cfg = conf["cfg"]
     if args.bands == "fit":
-        w = J.dft_window(dft, bool(cfg["include_soc"]), int(cfg["n_bands_below"]), int(cfg["n_bands_above"]))
+        w = J.dft_window(dft, bool(cfg["include_soc"]), int(cfg["n_bands_below"]), int(cfg["n_bands_above"]), cfg)
         if w is None:
             raise ConfigError("the number of electrons is not known: give --bands as a range, e.g. 10-20")
         idx = w["indices"]

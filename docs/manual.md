@@ -187,8 +187,8 @@ or `scissor`.
 | `bands_below`, `bands_above` | 4, 4 | DFT bands fitted below / above the Fermi level (per spin with SOC) |
 | `neighbours` | 3 | number of neighbour shells of the cell (sets the bond cutoff: shell N + 0.1 Å) |
 | `hopping` | `"decay"` | `"decay"`: V(r) = V₀ (d₀/r)^η per element pair (d₀ = the pair's nearest bond); `"shell"`: an independent integral per shell of each element pair |
-| `soc` | `false` | on-site spin–orbit coupling λ per element and orbital family |
-| `soc_orbitals` | all | the p, d, f families that carry λ when `soc = true`, e.g. `{ Bi = ["p"], Eu = ["d"] }` (Eu 4f left out, as for a scalar-relativistic pseudopotential); elements not listed get none. Symmetry subshells of the orbital set may be named instead of (or next to) a family to give each block of L·S its own λ: `{ Ir = ["d_t2g", "d_eg"] }` fits λ inside t2g and λ between t2g and e_g (L has no matrix elements inside e_g); `{ Mn = ["pxy", "pz"] }` fits λ inside pxy and between pxy and pz (the λ‖ / λ⊥ of an axial site). A family next to one of its subshells covers the other blocks. Equal block λ give exactly the one-λ model, and `start_from` a one-λ fit starts every block at the family's λ |
+| `soc` | `false` | on-site spin–orbit coupling λ per element and orbital family. Needs DFT bands with spin-orbit coupling (a non-collinear run): on a run without it whose up and down bands are the same (non-spin-polarised, or a compensated magnet) SKFitter stops with "spin-orbit needs a DFT run with spin-orbit (noncollinear); this run has none"; on a collinear magnet with different up and down bands it fits but warns that λ is not determined by the data |
+| `soc_orbitals` | all | the p, d, f families that carry λ when `soc = true`, e.g. `{ Bi = ["p"], Eu = ["d"] }` (Eu 4f left out, as for a scalar-relativistic pseudopotential); elements not listed get none. Symmetry subshells of the orbital set may be named instead of (or next to) a family to give each block of L·S its own λ: `{ Ir = ["d_t2g", "d_eg"] }` fits λ inside t2g and λ between t2g and e_g (L has no matrix elements inside e_g); `{ Mn = ["pxy", "pz"] }` fits λ inside pxy and between pxy and pz (the λ‖ / λ⊥ of an axial site). A family next to one of its subshells covers the other blocks. A listed subshell also gets the blocks that couple it to the family's other subshells, listed or not: `{ Ni = ["d_e1"] }` fits λ inside d_e1 and between d_e1 and dz2 and between d_e1 and d_e2. These blocks stay because they are part of that subshell's own spin-orbit coupling - L couples m = ±1 to m = 0 and ±2, and inside dz2 or e_g it vanishes, so for such a subshell the coupling to the others is all its spin-orbit coupling there is; dropping them would leave a ticked dz2 or e_g without any. Equal block λ give exactly the one-λ model, and `start_from` a one-λ fit starts every block at the family's λ |
 | `overlap` | `false` | non-orthogonal model with fitted overlap integrals |
 | `electrons` | from DFT | number of electrons in the model (sets the Fermi level of the model) |
 | `fit_eta` | `true` | fit the decay exponents η (decay law; for shells, the scaling of bonds off their shell distance) |
@@ -237,6 +237,11 @@ moment-blind fit exactly. A spin-polarised run whose up and down bands coincide 
 fitted with a magnetic model (both channels, with exchange) when `site_classes = "magnetic"`; before, such data gave
 a non-magnetic model. `skfitter info` and `character --suggest` list the classes with their moments; the fit file's
 settings record `site_classes`, `exchange` and the class map, and a fit made with other settings is not loaded.
+The orbitals of a site may be listed in any order: a fit loads into a model with the same orbitals in another order
+(the parameter names do not depend on it; on-site mixing matrices saved by basis position are permuted).
+`skfitter info` reports a compensated run (equal up and down bands, site moments of at least 0.5 μB) as e.g.
+"magnetic: compensated (site moments ±1.61–1.68 μB, net 0.00)" (`workflow.magnetic_from_moments`); its band window
+counts both spins when the model is magnetic (site_classes = "magnetic" with magnetic_orbitals).
 
 Example, NiO with 18.75% O vacancies (2×2×2 conventional AFM-II supercell, PBE+U): the cell is ferrimagnetic
 (0.47 μB per cell). The four Ni at 9–12 carry +1.22 μB and the four at 25–28 −1.06 μB, but the structure alone puts
