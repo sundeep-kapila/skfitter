@@ -155,8 +155,8 @@ option) any later version (AGPL-3.0-or-later), see [LICENSE](LICENSE). It is dis
 useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR
 PURPOSE. If you let others use a modified version over a network, the licence asks you to offer them its source code.
 
-For use under other terms, a commercial licence is available from IIT Bombay, the copyright holder; please contact
-Sundeep Kapila (sundeep.kapila@swasth.org), the SKFitter contact.
+For use under other terms, a commercial licence is available from IIT Bombay, the copyright holder: contact
+support@prayoga-qp.in.
 
 Authors: Sundeep Kapila, Bhaskaran Muralidharan and Satadeep Bhattacharjee ([AUTHORS.md](AUTHORS.md),
 [CITATION.cff](CITATION.cff)).
