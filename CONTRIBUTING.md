@@ -21,4 +21,4 @@ SKFitter is distributed under the GNU Affero General Public License v3.0 or late
 a commercial licence. To keep both possible, contributions are accepted under a Contributor Licence Agreement:
 before a pull request is merged you will be asked to confirm that you wrote the contribution (or have the right
 to submit it) and that you grant the SKFitter authors the right to distribute it under the AGPL-3.0-or-later and under
-other licences. Contact sundeep.kapila@swasth.org with questions.
+other licences. Contact support@prayoga-qp.in with questions.

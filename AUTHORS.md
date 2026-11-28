@@ -2,7 +2,7 @@
 
 SKFitter is written by
 
-* Sundeep Kapila, Indian Institute of Technology Bombay (SKFitter contact: sundeep.kapila@swasth.org)
+* Sundeep Kapila, Indian Institute of Technology Bombay (SKFitter contact: support@prayoga-qp.in)
 * Bhaskaran Muralidharan, Indian Institute of Technology Bombay
 * Satadeep Bhattacharjee, Indo-Korea Science and Technology Center
 
