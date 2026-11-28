@@ -37,6 +37,7 @@ import copy
 
 import numpy as np
 
+from ..formats import is_format
 from .model import TBModel
 
 CONTINUUM_FORMAT = "prayog-continuum-model"
@@ -229,7 +230,7 @@ class ContinuumModel(TBModel):
 
     @classmethod
     def from_dict(cls, d: dict) -> "ContinuumModel":
-        if d.get("format") != CONTINUUM_FORMAT:
+        if not is_format(d, CONTINUUM_FORMAT):
             raise ValueError(f"Not a continuum model file (format {d.get('format')!r}).")
         if int(d.get("version", 0)) > CONTINUUM_VERSION:
             raise ValueError("Continuum model file from a newer skfitter.")

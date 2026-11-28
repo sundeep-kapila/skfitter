@@ -70,6 +70,7 @@ import os
 
 import numpy as np
 
+from ..formats import is_format
 from .model import TBModel, _vector_matrices_of
 from .orbitals import L_matrices, strip_spin
 
@@ -891,7 +892,7 @@ def apply(model, modifiers) -> ModifiedModel:
 
 
 def from_dict(data: dict) -> ModifiedModel:
-    if data.get("format") != FORMAT:
+    if not is_format(data, FORMAT):
         raise ValueError(f"Not a modified model file (format {data.get('format')!r}).")
     if int(data.get("version", 0)) > VERSION:
         raise ValueError(f"Modified model file version {data.get('version')} is newer than this program.")

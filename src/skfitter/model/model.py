@@ -28,6 +28,8 @@ from functools import cached_property
 
 import numpy as np
 
+from ..formats import is_format
+
 TB_FORMAT = "prayog-tb-model"
 TB_VERSION = 2
 KINDS = ("wannier", "sk", "upload", "tb", "continuum")
@@ -437,7 +439,7 @@ class TBModel:
 
     @classmethod
     def from_dict(cls, d: dict) -> "TBModel":
-        if d.get("format") != TB_FORMAT:
+        if not is_format(d, TB_FORMAT):
             raise ValueError(f"Not a tight-binding model file (format {d.get('format')!r}).")
         version = int(d.get("version", 0))
         if version > TB_VERSION:

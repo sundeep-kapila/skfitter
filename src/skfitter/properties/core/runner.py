@@ -18,6 +18,8 @@ import time
 
 import numpy as np
 
+from ...formats import is_format
+
 FORMAT, VERSION = "prayog-property-result", 1
 CONVENTIONS = {
     "energies": "eV relative to the model's E_F (0)",
@@ -184,7 +186,7 @@ def save_result(result: dict, out_dir: str, stem: str | None = None) -> dict:
 def load_result(path: str) -> dict:
     with open(path, encoding="utf-8") as fh:
         d = json.load(fh)
-    if d.get("format") != FORMAT:
+    if not is_format(d, FORMAT):
         raise ValueError(f"Not a property result (format {d.get('format')!r}).")
     if int(d.get("version", 0)) > VERSION:
         raise ValueError("This property result was written by a newer program.")

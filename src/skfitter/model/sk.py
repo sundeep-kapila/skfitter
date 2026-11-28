@@ -32,6 +32,8 @@ from functools import cached_property
 
 import numpy as np
 
+from ..formats import is_format
+
 FORMAT = "prayog-sk-model"
 FORMAT_VERSION = 1
 MODEL_SUFFIX = "_model.json"
@@ -165,10 +167,10 @@ class SKModel:
 
     @classmethod
     def from_dict(cls, data: dict) -> "SKModel":
-        if data.get("format") == "prayog-tb-model":             # a general tight-binding model (numbers only)
+        if is_format(data, "prayog-tb-model"):             # a general tight-binding model (numbers only)
             from .model import TBModel
             return TBModel.from_dict(data)
-        if data.get("format") != FORMAT:
+        if not is_format(data, FORMAT):
             raise ValueError(f"Not an SK model file (format {data.get('format')!r}, expected {FORMAT!r}).")
         if int(data.get("version", 0)) > FORMAT_VERSION:
             raise ValueError(f"SK model file version {data.get('version')} is newer than this program "

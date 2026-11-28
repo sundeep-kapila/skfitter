@@ -12,6 +12,7 @@ from __future__ import annotations
 import gzip
 import json
 
+from ..formats import canonical_format
 from .model import TB_FORMAT, TBModel
 
 SK_FORMAT = "prayog-sk-model"
@@ -31,7 +32,7 @@ def model_from_dict(data: dict):
     modifiers, which are applied again here)."""
     if not isinstance(data, dict):
         raise ValueError("A model file holds one JSON object.")
-    fmt = data.get("format")
+    fmt = canonical_format(data.get("format"))
     if fmt == TB_FORMAT:
         return TBModel.from_dict(data)
     if fmt == SK_FORMAT:
