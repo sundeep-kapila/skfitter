@@ -1096,6 +1096,8 @@ def cmd_export(conf, args, log):
         info = W.export(fitter, out_dir, name, mesh=mesh, absolute=args.absolute, tol=args.tol * 1e-3, cut=args.cut,
                         max_text_mb=args.max_mb, formats=tuple(args.format), log=_say)
     what = "exact" if info["mesh"] is None else f"Löwdin H(k) sampled on {'x'.join(map(str, info['mesh']))}"
+    if info.get("mesh_note"):
+        what += f" ({info['mesh_note']})"
     _say(f"Wannier90 model: {info['D']} orbitals (spin included), {info['n_R']} R blocks, {what}; energies "
          + ("absolute (E_F added)" if args.absolute else "relative to E_F"))
     src = info["files"].get("npz") or info["files"].get("hr")

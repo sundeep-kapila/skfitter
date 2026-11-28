@@ -149,9 +149,13 @@ def test_run_and_bands(config):
     with open(os.path.join(out_dir, "hbn_wannier_check.json"), encoding="utf-8") as f:
         chk = json.load(f)
     assert chk["mesh"] and chk["sets"]["random"]["rms_near_fermi_meV"] < 2.0
+    assert chk["mesh"][2] == 1 and "automatic k-mesh, 1 along a3" in out          # S9: no sampling along the vacuum
     assert abs(chk["vs_dft_path"]["written_rmse_meV"] - chk["vs_dft_path"]["skfitter_rmse_meV"]) < 2.0
     for name in ("hbn_hr.npz", "hbn_hr.dat", "hbn_tb.dat", "hbn_centres.xyz", "hbn_wannier_bands.png"):
         assert os.path.isfile(os.path.join(out_dir, name)), name
+    code, out = run("export", config, "--mesh", "6", "--format", "npz")          # S9: a given mesh is reduced
+    assert code == 0, out
+    assert "reduced to 6×6×1: the model has no hopping along a3" in out
     code, out = run("confidence", config)                 # path only (no [dft.extra]): M1 n/a, M3 from the path
     assert code == 0, out
     assert "Overall" in out and os.path.isfile(os.path.join(out_dir, "hbn_confidence.json"))

@@ -46,9 +46,36 @@ def kernel_of(fitter, params=None):
     return Kernel(SKModel.from_fitter(fitter, params))
 
 
+AUTO_MESHES = (12, 16, 20, 24, 28)        # auto_blocks's meshes per periodic direction
+
+
+def periodic_axes(kernel):
+    """[bool] * 3: the lattice directions the model's hoppings (and overlaps) reach. Along the others (a 2D layer's
+    vacuum direction, a slab, a chain's transverse directions) H(R) has no R-component, so a k-mesh needs 1 point."""
+    return [int(r) > 0 for r in kernel.reach]
+
+
+def periodic_mesh(kernel, mesh):
+    """A given k-mesh reduced to 1 along the directions the model does not hop in: (mesh, note); the note is "" when
+    nothing was reduced. The same rule (and note) as PRAYOGA's export (products/skfitter.py, before 1.1.4)."""
+    periodic = periodic_axes(kernel)
+    out = [int(m) if p else 1 for m, p in zip(mesh, periodic)]
+    note = "" if out == [int(m) for m in mesh] else (
+        f"k-mesh {'×'.join(map(str, mesh))} reduced to {'×'.join(map(str, out))}: the model has no hopping along "
+        + ", ".join(f"a{i + 1}" for i, p in enumerate(periodic) if not p) + ".")
+    return out, note
+
+
+def _auto_note(kernel):
+    flat = [i for i, p in enumerate(periodic_axes(kernel)) if not p]
+    return ("automatic k-mesh, 1 along " + ", ".join(f"a{i + 1}" for i in flat)
+            + f" (no hopping along {'it' if len(flat) == 1 else 'them'})") if flat else ""
+
+
 def default_mesh(kernel):
-    """A k-mesh for sampling a non-orthogonal model: at least 12, and 6 × the hopping reach + 6, per axis."""
-    return [max(12, 6 * int(r) + 6) for r in kernel.reach]
+    """A k-mesh for sampling a non-orthogonal model: at least 12, and 6 × the hopping reach + 6, per periodic axis;
+    1 along an axis the model does not hop in."""
+    return [max(12, 6 * int(r) + 6) if int(r) > 0 else 1 for r in kernel.reach]
 
 
 def hr_blocks(kernel, mesh=None, ws=True, cut=1e-5):
@@ -112,12 +139,13 @@ def band_rms_near_fermi(blocks, model_bands, lat, n=100, seed=1, window=1.0):
     return float(np.sqrt(np.mean((Ew - Es)[near] ** 2)))
 
 
-def auto_blocks(kernel, model_bands, tol=1e-3, ws=True, cut=1e-5, meshes=(12, 16, 20, 24, 28), log=print):
-    """hr_blocks on growing meshes until the bands within 1 eV of E_F agree to ``tol`` eV (RMS, random k).
+def auto_blocks(kernel, model_bands, tol=1e-3, ws=True, cut=1e-5, meshes=AUTO_MESHES, log=print):
+    """hr_blocks on growing meshes until the bands within 1 eV of E_F agree to ``tol`` eV (RMS, random k): n (at least
+    2 × reach + 2) along each periodic direction, 1 along a direction the model does not hop in.
     Returns (blocks, mesh, [(mesh, rms eV, n_R), ...])."""
     tried = []
     for n in meshes:
-        mesh = [max(n, 2 * int(r) + 2) for r in kernel.reach]
+        mesh = [max(n, 2 * int(r) + 2) if int(r) > 0 else 1 for r in kernel.reach]
         blocks, used = hr_blocks(kernel, mesh, ws, cut)
         err = band_rms_near_fermi(blocks, model_bands, kernel.lattice)
         tried.append((used, err, len(blocks)))
@@ -266,17 +294,23 @@ def export(fitter, directory, seed, mesh=None, ws=True, absolute=False, formats=
     Write the fitted model as ``<seed>_hr.npz`` (compressed: R, H(R), lattice, centres), ``<seed>_hr.dat`` and
     ``<seed>_tb.dat`` (Wannier90 text; skipped above ``max_text_mb``) and ``<seed>_centres.xyz`` in ``directory``.
     Non-orthogonal models: ``mesh`` = [n1, n2, n3], or None / "auto" to raise it until the bands within 1 eV of
-    E_F agree to ``tol`` eV. Returns {files, skipped, D, n_R, mesh (None: exact), tried, absolute, efermi, kernel,
-    blocks}.
+    E_F agree to ``tol`` eV; either way 1 along a direction the model does not hop in (periodic_mesh; a given mesh is
+    reduced with a note). Returns {files, skipped, D, n_R, mesh (None: exact), tried, absolute, efermi, kernel, blocks,
+    mesh_note}.
     """
     from skfitter import __version__
     os.makedirs(directory, exist_ok=True)
     kernel = kernel_of(fitter, params)
-    tried = []
+    tried, note = [], ""
     if kernel.non_orthogonal and (mesh is None or mesh == "auto"):
         blocks, used, tried = auto_blocks(kernel, lambda kc: np.linalg.eigvalsh(fitter._tb_orthogonal_hamiltonians(kc)),
                                           tol=tol, ws=ws, cut=cut, log=log)
+        note = _auto_note(kernel)
     else:
+        if kernel.non_orthogonal and mesh not in (None, "auto"):
+            mesh, note = periodic_mesh(kernel, mesh)
+            if note:
+                log("[skfitter] " + note)
         blocks, used = hr_blocks(kernel, None if mesh == "auto" else mesh, ws, cut)
     ef = float(getattr(fitter, "efermi", 0.0) or 0.0)
     if absolute:
@@ -304,7 +338,7 @@ def export(fitter, directory, seed, mesh=None, ws=True, absolute=False, formats=
                                      getattr(fitter, "structure", None), comment)
     return {"files": files, "skipped": skipped, "D": int(kernel.D), "n_R": len(blocks), "mesh": used,
             "tried": [{"mesh": t[0], "rms_near_fermi_meV": 1e3 * t[1], "n_R": t[2]} for t in tried],
-            "absolute": bool(absolute), "efermi": ef, "kernel": kernel, "blocks": blocks}
+            "absolute": bool(absolute), "efermi": ef, "kernel": kernel, "blocks": blocks, "mesh_note": note}
 
 
 # ------------------------------------------------------------------------------------------------ band check
@@ -416,7 +450,7 @@ def _plot(fitter, Ew, Es, png, title):
 
 def write_report(path, info, rep):
     out = {"num_wann": info["D"], "n_R": info["n_R"], "mesh": info["mesh"], "mesh_scan": info.get("tried"),
-           "absolute": info["absolute"], "efermi": info["efermi"],
+           "absolute": info["absolute"], "efermi": info["efermi"], "mesh_note": info.get("mesh_note", ""),
            "files": {k: os.path.basename(v) for k, v in info["files"].items()},
            "not_written_MB": info.get("skipped") or {}, **rep}
     with open(path, "w", encoding="utf-8") as f:
