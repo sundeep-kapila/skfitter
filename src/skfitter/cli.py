@@ -25,6 +25,8 @@ try:                                       # Python 3.11+
 except ModuleNotFoundError:                # pragma: no cover - Python 3.10
     import tomli as tomllib
 
+from skfitter._console import utf8_console
+
 # --------------------------------------------------------------------------------------------- configuration
 # [model] keys of the configuration file -> the SKFitter / workflow names
 MODEL_KEYS = {
@@ -1379,19 +1381,8 @@ def build_parser():
     return ap
 
 
-def _utf8_console():
-    """Print Γ, σ, Å, ... on consoles whose code page lacks them (Windows cp1252): UTF-8 there, '?' if even that fails."""
-    for stream in (sys.stdout, sys.stderr):
-        enc = (getattr(stream, "encoding", None) or "").lower().replace("-", "")
-        if enc != "utf8" and hasattr(stream, "reconfigure"):
-            try:
-                stream.reconfigure(encoding="utf-8", errors="replace")
-            except (ValueError, OSError):
-                pass
-
-
 def main(argv=None) -> int:
-    _utf8_console()
+    utf8_console()
     ap = build_parser()
     args = ap.parse_args(argv)
     log = _Log(args.verbose)

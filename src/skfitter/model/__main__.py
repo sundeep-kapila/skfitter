@@ -16,6 +16,7 @@ import json
 import sys
 from fractions import Fraction
 
+from .._console import utf8_console
 from . import bands as B
 from .io import load_model
 from .modifiers import G_ELECTRON, apply
@@ -66,6 +67,7 @@ def _table(res, x):
 
 
 def main(argv=None) -> int:
+    utf8_console()
     ap = argparse.ArgumentParser(prog="python -m skfitter.model", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("edges", "field", "angle"):
