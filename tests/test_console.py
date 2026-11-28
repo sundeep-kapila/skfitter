@@ -9,6 +9,7 @@ import sys
 
 import pytest
 
+import _paths  # the package from src/
 from skfitter._console import utf8_console
 
 TEXT = "λ σ Å Γ μ_B Δ"
@@ -19,7 +20,8 @@ def _cp1252():
 
 
 def _run(code):
-    env = dict(os.environ, PYTHONIOENCODING="cp1252")
+    env = dict(os.environ, PYTHONIOENCODING="cp1252",
+               PYTHONPATH=os.pathsep.join([_paths.SRC] + [p for p in [os.environ.get("PYTHONPATH")] if p]))
     return subprocess.run([sys.executable, "-c", code], capture_output=True, env=env)
 
 
