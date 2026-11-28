@@ -38,7 +38,7 @@ class _Case(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from skfitter import workflow as J
-        cls.project = tempfile.mkdtemp(prefix=f"prayog_{cls.case}_")
+        cls.project = tempfile.mkdtemp(prefix=f"skfitter_{cls.case}_")
         cls.dft = J.prepare_project(cls.project, "espresso",
                                     {r: os.path.join(_paths.example_dir(FOLDER[cls.case]), f) for r, f in FILES.items()}, quiet, quiet)
 

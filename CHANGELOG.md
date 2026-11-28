@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.1.4 (2026-11-28)
+
+Licence change, API for front ends, and fixes S7, S9, S10. Backward compatible: 1.1.3 fits, configurations and
+files give the same results; the command line's output is unchanged apart from the notes below.
+
+- Licence: GNU Affero General Public License v3.0 **or later** (AGPL-3.0-or-later; was AGPL-3.0-only), copyright
+  Indian Institute of Technology, Bombay (approved by IIT Bombay, 28 Nov 2026). SPDX identifier and copyright line in
+  every Python file (`tools/licence_headers.py --check`, tested); README licence section (commercial licence from
+  IIT Bombay, contact Sundeep Kapila), new AUTHORS.md; the WannierBerri bridge stays GPL-2.0-or-later; the example
+  and test data stay CC BY 4.0. LICENSE (the AGPL-3.0 text) is unchanged.
+- Public report functions (S8): `workflow.fit_report`, `workflow.suggest`, `workflow.spin_bands` and
+  `workflow.confidence` (+ `workflow.at_bounds`) return what `fit` / `check`, `character --suggest`, `bands --spin`
+  and `confidence` show; the CLI calls them (stdout and every written file identical to 1.1.3 on the graphene, MnTe
+  and iron examples). `suggest` adds a `setup` entry (window, model orbitals, weights, suggested `[model] orbitals`,
+  symmetry split, advice lines). In the API stability test.
+- Export mesh (S9): `wannier.default_mesh` / `auto_blocks` / `export` use 1 k-point along lattice directions the
+  model does not hop in (hBN monolayer: n×n×1 instead of n×n×n; the same H(R)); a given `--mesh` is reduced with a
+  note ("k-mesh 6×6×6 reduced to 6×6×1: the model has no hopping along a3."), shown by `skfitter export` and kept as
+  `mesh_note` in the export info and `<name>_wannier_check.json`. New `periodic_axes`, `periodic_mesh`,
+  `AUTO_MESHES`. The rule and notes are PRAYOGA's (same mesh for the same model).
+- WannierBerri Fermi energies (S10): WannierBerri's T = 0 AHC / SHC take the Fermi energies as evenly spaced (26.11
+  refuses others; earlier releases put the values on the wrong energies). `wannier.uniform_energies` gives the
+  coarsest even grid holding every asked energy (at most 200001 points, PRAYOGA's rule); `run_wannierberri` runs the
+  bridge on it and returns the asked energies (`efermi`, `efermi_grid`); `wbcheck` runs SKFitter on the same grid
+  (no interpolation) and says so. Lists that were already even (the default `--ne 13`) are unchanged.
+- Windows consoles (S7): the UTF-8 console set-up (since 1.0.0rc5 in `skfitter`) moved to `skfitter._console` and
+  is used by `python -m skfitter.model` too; tested with cp1252 streams and a redirected subprocess.
+- Format markers (issue 38, step 1): every reader accepts `prayog-...` and `prayoga-...` (sk / tb / modified /
+  continuum models, property results; `skfitter.formats`); files are still written with `prayog-...`.
+- `wannierberri_status` checks the import in the temporary folder (importing WannierBerri writes
+  `wannierberri.out` into the current folder).
+- Text: PRAYOG -> PRAYOGA in docstrings, the manual and test names (the project's new name); new manual sections
+  "Using SKFitter from Python", "File formats" and "Licence".
+
 ## 1.1.3 (2026-11-17)
 
 Fixes from PRAYOG testing and the NiO 10% set-up. Backward compatible: 1.1.2 fits and configurations give the same

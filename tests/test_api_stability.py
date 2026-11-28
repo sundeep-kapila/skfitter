@@ -2,10 +2,10 @@
 # Copyright (C) 2026 Indian Institute of Technology, Bombay
 """API stability: the names other programs import from SKFitter exist with the call signatures they use.
 
-PRAYOG-QP's web server and desktop program drive SKFitter through skfitter.workflow (as ``J``), skfitter.structure
+PRAYOGA's web server drives SKFitter through skfitter.workflow (as ``J``), skfitter.structure
 (as ``S``), skfitter.core, skfitter.model, skfitter.wannier and skfitter.confidence. A rename or a changed signature
 here breaks them silently until a job runs; this test catches it before a release tag. When a name is changed on
-purpose, change it here and say so in the CHANGELOG (PRAYOG pins SKFitter by tag).
+purpose, change it here and say so in the CHANGELOG (PRAYOGA pins SKFitter by tag).
 """
 import inspect
 
@@ -15,7 +15,7 @@ import _paths
 
 pytestmark = pytest.mark.skipif(not _paths.HAS_SCIENCE, reason="needs scipy and pymatgen")
 
-# skfitter.workflow: what PRAYOG's server (products/skfitter.py, api/skfitter.py) uses, and the 1.1 tools it will offer
+# skfitter.workflow: what PRAYOGA's server (products/skfitter.py, api/skfitter.py) uses, and the 1.1 tools it will offer
 WORKFLOW = """
     AXIS CAT Cancelled DEFAULT_FIT_OPTS DFT_CODES DFT_CODE_NAMES FAMILY_COLOR FAMILY_LABEL FILE_LABELS
     FIT_FILE_SUFFIXES INK ORBITAL_LAYOUT ORBITAL_TIPS PRESETS PROJECT_FILES REQUIRED_FILES SEQ_BLUE SEQ_CMAP
@@ -38,7 +38,7 @@ CORE = ["SKFitter", "normalise_extra_sites", "migrate_legacy_keys", "has_legacy_
         "normalise_site_classes", "normalise_exchange", "read_vasp_outcar_moments", "DEFAULT_MOMENT_TOL",
         "SITE_CLASS_MODES", "EXCHANGE_MODES", "check_soc_orbitals", "stoner_key", "stoner_global_key",
         "magnetism_from_moments", "MAGNETIC_MOMENT_MIN", "soc_key"]
-# SKFitter methods used by PRAYOG (prayog_tb/sk.py on a SKFitter made with __new__, the server) and the CLI
+# SKFitter methods used by PRAYOGA (prayoga_tb/sk.py on a SKFitter made with __new__, the server) and the CLI
 SKFITTER_METHODS = ["convert_legacy_params", "build_hamiltonian", "_get_param_keys", "_get_submatrix_hopping",
                     "_pair_shells", "_kpath_pieces", "_get_kpath_segments", "split_start", "load_optimised_params",
                     "read_param_file", "site_class_table", "class_moments", "class_start",
@@ -86,7 +86,7 @@ SIGNATURES = {
     ("wannier", "uniform_energies"): ["E", "max_points"],
     ("wannier", "run_wannierberri"): ["npz", "workdir", "nk", "efermi", "ahc", "spin", "nkfft"],
     ("params", "all_sets"): ["enabled_only"],
-    # PRAYOG phase-b-labels (92e9e8e)
+    # PRAYOGA phase-b-labels (92e9e8e)
     ("core", "parse_integral_key"): ["key"],
     ("core", "shell_index"): ["shells", "r"],
     ("params", "model_environment"): ["lattice", "symbols", "frac", "eq_map", "orbital_config", "d0", "n_neighbors",
@@ -140,7 +140,7 @@ def test_fit_options_and_project_files():
 
 
 def test_no_transport_in_skfitter():
-    """SKFitter 1.1 ships the properties of the released version: Boltzmann and hopping transport live in PRAYOG
+    """SKFitter 1.1 ships the properties of the released version: Boltzmann and hopping transport live in PRAYOGA
     Properties, not here (no boltzmann family, no ``skfitter transport`` command)."""
     from skfitter import properties as P
     from skfitter.cli import COMMANDS
@@ -151,7 +151,7 @@ def test_no_transport_in_skfitter():
 
 
 def test_skfitter_made_with_new():
-    """prayog_tb.sk builds an SKFitter with object.__new__ and sets these attributes only (no site_classes /
+    """prayoga_tb.sk builds an SKFitter with object.__new__ and sets these attributes only (no site_classes /
     exchange): on-site blocks from build_hamiltonian, hoppings from _get_submatrix_hopping. A per-class exchange
     (delta_spin_orbit<n>_* keys) must still be applied, read from the parameter names."""
     import numpy as np
@@ -176,7 +176,7 @@ def test_skfitter_made_with_new():
 
 
 def test_integral_keys_and_shell_index():
-    """PRAYOG's web labels parse integral names with core.parse_integral_key and mirror core.shell_index (the shell of
+    """PRAYOGA's web labels parse integral names with core.parse_integral_key and mirror core.shell_index (the shell of
     a bond = the nearest shell distance of its element pair): pin both."""
     from skfitter.core import SKFitter, parse_integral_key, shell_index
     assert parse_integral_key("v_Ni_s-O_p_sps_1") == {"pre": "v", "el1": "Ni", "tag1": "s", "el2": "O", "tag2": "p",
@@ -206,9 +206,9 @@ def test_exchange_modes_and_model_options():
 
 
 def test_class_start_file_settings_keys():
-    """PRAYOG's class-start file (<seed>_classes_fit.json): the saved fit's settings with this model's site_classes /
+    """PRAYOGA's class-start file (<seed>_classes_fit.json): the saved fit's settings with this model's site_classes /
     exchange / site_class_map / moment_tol (hopping_mode kept) and the parameters filled by class_start; SKFitter's
-    strict load_optimised_params must accept it. Also the fitter attributes and describe_fitter keys PRAYOG reads."""
+    strict load_optimised_params must accept it. Also the fitter attributes and describe_fitter keys PRAYOGA reads."""
     import json
     import os
     import tempfile
@@ -258,7 +258,7 @@ def _stoner_mnte():
 
 
 def test_stoner_derived_class_keys_and_lightweight_models():
-    """What PRAYOG's prayog_tb.sk relies on (open issue S5): (1) a Stoner model's parameter dict (opt_params, as
+    """What PRAYOGA's prayoga_tb.sk relies on (open issue S5): (1) a Stoner model's parameter dict (opt_params, as
     _param_vec_to_dict and fits write it) carries the derived per-class keys delta_spin_orbit<class>_<El>_<x> =
     I x |m_class|; (2) build_hamiltonian on an SKFitter made with __new__ and NO exchange attribute reads class mode
     from those keys; (3) the explicit interface set_exchange("stoner", class moments) gives the same H from the

@@ -22,7 +22,7 @@ def have(material):
 def load(material):
     from skfitter import workflow as J
     d = _paths.example_dir(FOLDER[material])
-    project = tempfile.mkdtemp(prefix=f"prayog_{material}_")
+    project = tempfile.mkdtemp(prefix=f"skfitter_{material}_")
     dft = J.prepare_project(project, "espresso", {"qe_xml": os.path.join(d, "qe_bands.xml"),
                                                   "qe_bands_in": os.path.join(d, "qe_bands.in"),
                                                   "qe_scf": os.path.join(d, "qe_scf.out"),

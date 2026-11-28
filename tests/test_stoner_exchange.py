@@ -95,7 +95,7 @@ def test_stoner_keys_starts_and_saved_deltas(ref):
     k = np.array([0.1, 0.2, 0.05]) @ f.structure.lattice.reciprocal_lattice.matrix
     assert np.allclose(np.linalg.eigvalsh(m.bloch(k)), np.linalg.eigvalsh(f.build_hamiltonian(k, pf)), atol=1e-9)
     g = m.fitter
-    del g.exchange                                                     # (prayog_tb.sk objects: no attribute)
+    del g.exchange                                                     # (prayoga_tb.sk objects: no attribute)
     assert np.allclose(g.build_hamiltonian(np.zeros(3), m.params), m.fitter.build_hamiltonian(np.zeros(3), m.params))
 
 

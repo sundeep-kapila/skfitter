@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Indian Institute of Technology, Bombay
-"""Atomic spin-orbit coupling as a model modifier (prayog_tb ``atomic_soc``).
+"""Atomic spin-orbit coupling as a model modifier (prayoga_tb ``atomic_soc``).
 
 * A spin-less p atom plus atomic_soc lambda is the textbook spinful atom with lambda L.S (SKFitter's term): the same
   on-site matrix; levels j = 3/2 at +lambda/2 (4) and j = 1/2 at -lambda (2). A d shell: j = 5/2 at +lambda (6), j = 3/2

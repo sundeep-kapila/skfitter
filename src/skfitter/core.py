@@ -2363,7 +2363,7 @@ class SKFitter:
 
     def set_exchange(self, exchange, class_moments=None):
         """The exchange mode of a model object built without __init__ (SKFitter.__new__, as skfitter.model.sk and
-        PRAYOG's prayog_tb.sk do): 'global', 'class' or 'stoner', and for 'stoner' the class moments {class
+        PRAYOGA's prayoga_tb.sk do): 'global', 'class' or 'stoner', and for 'stoner' the class moments {class
         representative: |m| (μB)} so that I_<El>_<x> keys alone give Δ = I |m|. Without it, build_hamiltonian
         reads the mode from the parameter names (delta_spin_orbit<n>_* -> per class), and a Stoner model needs the
         derived per-class keys that fits write into their parameters."""

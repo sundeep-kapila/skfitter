@@ -39,6 +39,10 @@ An orthogonal model is written exactly (its fitted on-site and hopping blocks; t
 non-orthogonal model is written as its Löwdin-orthogonalised H, which has an infinite range: it is sampled on a
 k-mesh, Fourier transformed and every element put on its nearest image (Wannier90's `use_ws_distance`); `--mesh
 auto` (default) raises the mesh (12, 16, 20, ...) until the bands within 1 eV of E_F agree to `--tol` (RMS, meV).
+Along a lattice direction the model does not hop in (a 2D layer's vacuum direction, a slab, a chain's transverse
+directions) the mesh is 1: H(R) has no component there, so sampling it would only cost time. A mesh given with
+`--mesh` is reduced the same way, with a note (hBN monolayer: `--mesh 6` -> 6×6×1, "the model has no hopping along
+a3"); the summary line and `<name>_wannier_check.json` (`mesh_note`) say so. PRAYOGA's export uses the same rule.
 The range grows as S(k) approaches singular: Mn3Ir (smallest eigenvalue of S 0.15) needs 16×16×16 for 0.3 meV,
 with ~4300 R blocks, so its text files would be ~1 GB and are skipped above `--max-mb` (500); the `.npz` holds the
 same model.
@@ -71,6 +75,11 @@ T = 0 and without adaptive refinement, so that both evaluate the same Fermi-sea 
 to round-off (Mn3Ir, 20³: 5e-5 S/cm), a non-orthogonal one to the accuracy of its sampled Löwdin H(R) (`--tol`). The
 spin current is the symmetrised {σ, v}/2 of the tight-binding basis in both (WannierBerri's `simple` spin current).
 Output: a table at E_F, the wall times, `<name>_wbcheck.json` (all Fermi energies) and `<name>_wbcheck.png`.
+The Fermi energies are `--ne` points from `--emin` to `--emax` with E_F = 0 added. WannierBerri's T = 0 calculators
+take them as evenly spaced, which they are not when 0 is not one of the points (an even `--ne` on a symmetric range,
+or an asymmetric range): both codes then run on the coarsest even grid that holds every asked energy (`--ne 12` on
+−0.3…0.3: 23 points) and the asked energies are compared (`efermi_grid` in the JSON gives the grid's size); energies
+with no common spacing within 200001 points are refused with a hint.
 WannierBerri (GPL-2.0, release 26 or later) is not part of SKFitter: install it yourself (`pip install wannierberri numba`; release 26.10 needs numba but does not install it;
 or `pip install skfitter[wannierberri]`). SKFitter never imports it; it runs the separate program
 `skfitter/external/wb_bridge.py` (GPL-2.0-or-later) in its own process and reads the JSON it writes. Both codes run
@@ -141,11 +150,11 @@ Files may be gzipped (`.gz`).
 
 **A run as one zip.** `archive = "run.zip"` takes the files from a zip, found by their role: Quantum ESPRESSO's own
 names (`qe_bands.xml`, `qe_bands.in`, `qe_scf.out`, `qe_projwfc_up`, the `bands.x` files `qe_spin`, `qe_spin.1/.2/.3`),
-the same with a run's seed in front (`<seed>_qe_bands.xml`, as in PRAYOG's downloads), `data-file-schema.xml`, and for
-VASP `vasprun.xml` and `KPOINTS`. A zip inside the zip is searched too (PRAYOG's `<seed>_qe_run.zip`); a file at the top
+the same with a run's seed in front (`<seed>_qe_bands.xml`, as in PRAYOGA's downloads), `data-file-schema.xml`, and for
+VASP `vasprun.xml` and `KPOINTS`. A zip inside the zip is searched too (PRAYOGA's `<seed>_qe_run.zip`); a file at the top
 level wins over one inside. The required files (and the spin files with `spin = true`) must be there: otherwise the
 error names what is missing and what the zip holds. If two files fit one role, name one: `xml = "results/a_qe_bands.xml"`
-(keys next to `archive` are names inside the zip; `spin = "inner.zip/qe_spin"` names the bands.x energies file the same way). A PRAYOG download of a run started "From this SCF" in the same project holds both runs under one prefix (the second run's files with a hash in front, e.g. `results/dc3290_<seed>_qe_bands.xml`, and two inner run zips): name that run's members. The files are unpacked once into `<output>/.dft_archive/`, and
+(keys next to `archive` are names inside the zip; `spin = "inner.zip/qe_spin"` names the bands.x energies file the same way). A PRAYOGA download of a run started "From this SCF" in the same project holds both runs under one prefix (the second run's files with a hash in front, e.g. `results/dc3290_<seed>_qe_bands.xml`, and two inner run zips): name that run's members. The files are unpacked once into `<output>/.dft_archive/`, and
 `skfitter info` lists which members were used. `[dft.extra]` takes `archive` (and `spin`) the same way. A VASP band
 run without its `KPOINTS` (as a file or in the zip) gets its line-mode path rebuilt from `vasprun.xml` (points per
 segment and each segment's ends; Γ is labelled, other corners K1, K2, ...).
@@ -403,7 +412,7 @@ The output files are then named `..._shc_s111_a1-10_b11-2`.
 SKFitter's properties are the electronic and Berry-phase ones above. Transport (Boltzmann transport against μ or
 doping, hopping transport between localised states) is not part of SKFitter: write the saved fit out as a model
 (`skfitter export` for Wannier90 files, or `SKModel.from_fitter(fitter).save(path)` for the model file
-`<seed>_model.json`) and run it in PRAYOG Properties (`boltzmann.transport`, `boltzmann.hopping`), which take SK
+`<seed>_model.json`) and run it in PRAYOGA Properties (`boltzmann.transport`, `boltzmann.hopping`), which take SK
 fits, extra sites included, and Wannier models alike. `[transport]` and `[hopping]` tables in a configuration
 (written for the development versions) are ignored.
 
@@ -421,3 +430,32 @@ must be separated from the rest on the whole plane (a metal needs `n_occupied`).
 ## Output files
 
 See the README. The `.dat` files are plain text with a header line naming the columns.
+
+## Using SKFitter from Python
+
+What the command line shows is also available as functions of `skfitter.workflow`, for scripts and front ends
+(PRAYOGA's web app uses them):
+
+| Function | What it returns (the CLI's output) |
+| --- | --- |
+| `fit_report(fitter, result, wall, name=None)` | the fit report of `fit` / `check` (`<name>_report.json`): errors, RMSE within 1 eV of E_F, parameters, those at a bound, exchange per class, stopped, gaps near E_F, off-path k-points, spin texture, smallest overlap eigenvalue |
+| `suggest(cfg, dft, project_dir, opts, bands="fit", cutoff=0.1, projwfc=None, log=print)` | `character --suggest` (`<name>_orbital_suggestions.json`), plus `setup`: the band window, the model's orbitals and parameter count, the weights, the suggested `[model] orbitals` per method, the shells split by symmetry, the advice lines |
+| `spin_bands(fitter, dft)` | `bands --spin`: the DFT and model bands of a collinear magnet resolved by spin (path distance, ticks, up / down arrays) |
+| `confidence(fitter, dft, extra_dft=None, project_dir=None, name=None, window=0.5, erange=None, tail_mesh=None)` | `confidence` (`<name>_confidence.json`; `skfitter.confidence.summary_lines` gives the terminal summary) |
+
+`skfitter.wannier.periodic_mesh(kernel, mesh)` and `uniform_energies(E)` are the export-mesh and Fermi-grid rules
+above.
+
+## File formats
+
+Model files and property results carry a `format` marker: `prayog-sk-model`, `prayog-tb-model`,
+`prayog-modified-model`, `prayog-continuum-model`, `prayog-property-result` (shared with PRAYOGA). Since 1.1.4 SKFitter
+also reads the same markers spelled `prayoga-...`, which a later release will write; 1.1.4 still writes `prayog-...`,
+so its files stay readable by older versions (`skfitter.formats`).
+
+## Licence
+
+Copyright (C) 2026 Indian Institute of Technology, Bombay. SKFitter is free software under the GNU Affero General
+Public License, version 3 or (at your option) any later version (AGPL-3.0-or-later); the WannierBerri bridge
+(`skfitter/external/wb_bridge.py`) is a separate program under GPL-2.0-or-later. The example and test data are CC BY
+4.0. See the README.

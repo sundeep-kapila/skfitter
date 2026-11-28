@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Indian Institute of Technology, Bombay
 """A DFT run given as one zip ([dft] archive, [dft.extra] archive; skfitter.dft_archive) and the DFT spin texture
 ([dft] spin; skfitter.spin_texture): files found by role (QE names, a run's seed in front, a zip inside the zip as in
-PRAYOG's downloads), clear errors for missing or ambiguous files, the bands.x lsigma files read and checked against
+PRAYOGA's downloads), clear errors for missing or ambiguous files, the bands.x lsigma files read and checked against
 the bands run, degenerate pairs, and VASP's projected magnetisation turned into <sigma>."""
 import contextlib
 import io
@@ -131,8 +131,8 @@ def test_plain_zip_reads_like_the_files(tmp_path):
     assert os.path.basename(z) == "hbn.zip"
 
 
-def test_prayog_download_with_inner_run_zip_and_spin(tmp_path):
-    """PRAYOG's 'all results' zip: <seed>_ files under results/, and <seed>_qe_run.zip (QE's own names, the raw
+def test_prayoga_download_with_inner_run_zip_and_spin(tmp_path):
+    """PRAYOGA's 'all results' zip: <seed>_ files under results/, and <seed>_qe_run.zip (QE's own names, the raw
     bands.x spin files) inside; the top-level copy of a file wins over the inner one."""
     from skfitter.cli import load_config
     inner = {"qe_bands.xml": ex("iron-soc-qe", "qe_bands.xml"), "scf.in": b"&control\n/\n", **fake_spin("iron-soc-qe")}
@@ -155,7 +155,7 @@ def test_prayog_download_with_inner_run_zip_and_spin(tmp_path):
 
 
 def test_two_runs_in_one_download_named_members(tmp_path):
-    """A PRAYOG download of a run made "From this SCF" holds both runs under one prefix: the second run's files carry
+    """A PRAYOGA download of a run made "From this SCF" holds both runs under one prefix: the second run's files carry
     a hash in front (dc3290_<seed>_qe_bands.xml) and both inner run zips hold a qe_spin. SKFitter refuses to guess;
     naming the members (xml = ..., spin = "inner.zip/qe_spin") picks the run."""
     from skfitter.cli import ConfigError, load_config

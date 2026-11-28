@@ -3,7 +3,7 @@
 """SKFitter 1.1.3 fixes (claude/skfitter-open-issues.md S1-S6).
 
 * S1 spin-orbit on a DFT run without spin-orbit: an error when its up and down bands are the same (hBN, NiO 3% when
-  the data are there), a warning and a normal window for a collinear run whose bands differ (MnTe; PRAYOG's
+  the data are there), a warning and a normal window for a collinear run whose bands differ (MnTe; PRAYOGA's
   Iron-Magnetic example when present).
 * S2 sparse on-site matrices and k batches: the bands are those of the reference path and of unbatched evaluation;
   no dense (n_keys, D, D) array.
@@ -24,8 +24,8 @@ pytestmark = pytest.mark.skipif(not _paths.HAS_SCIENCE, reason="needs scipy and 
 
 REF = os.path.join(_paths.ROOT, "examples", "mnte", "reference", "mnte_fit.json")
 CELLS = os.path.join(_paths.ROOT, "tests", "data", "nio_vacancy_cells.json")
-PRAYOG = os.path.join(os.path.dirname(_paths.ROOT), "PRAYOG-Code")
-NIO3_ZIP = os.path.join(PRAYOG, "examples", "dft", "dft-nio-compare", "Results", "NiO-3V-withU.zip")
+PRAYOGA = os.path.join(os.path.dirname(_paths.ROOT), "PRAYOG-Code")
+NIO3_ZIP = os.path.join(PRAYOGA, "examples", "dft", "dft-nio-compare", "Results", "NiO-3V-withU.zip")
 NIO3_FIT = os.path.join(_paths.ROOT, "skextra", "experiments", "nio", "out_vac3_u_stoner_fit",
                         "nio_vac3_u_stoner_fit_fit.json")
 QUIET = lambda *a, **k: None  # noqa: E731
@@ -65,13 +65,13 @@ def test_soc_on_a_collinear_magnet_warns():
     assert f.is_magnetic and f.soc and len(f.target_indices) > 0
 
 
-IRON = os.path.join(PRAYOG, "examples", "skfitter", "iron-magnetic")
+IRON = os.path.join(PRAYOGA, "examples", "skfitter", "iron-magnetic")
 
 
 @pytest.mark.skipif(not os.path.isfile(os.path.join(IRON, "vasprun.xml")),
-                    reason="PRAYOG's Iron-Magnetic example not available")
-def test_soc_on_prayog_iron_magnetic_warns():
-    """PRAYOG's Iron-Magnetic example: collinear VASP (spin-polarised, no spin-orbit) with soc = true - fits with a
+                    reason="PRAYOGA's Iron-Magnetic example not available")
+def test_soc_on_prayoga_iron_magnetic_warns():
+    """PRAYOGA's Iron-Magnetic example: collinear VASP (spin-polarised, no spin-orbit) with soc = true - fits with a
     warning and a non-empty window (its example.json set-up)."""
     from skfitter import workflow as J
     from skfitter.core import SKFitter
@@ -229,7 +229,7 @@ def test_fit_loads_with_orbitals_in_another_order(tmp_path, ref):
 
 @pytest.mark.skipif(not (os.path.isfile(NIO3_ZIP) and os.path.isfile(NIO3_FIT)),
                     reason="NiO 3% V_O data / fit not available")
-def test_nio_3pct_stoner_fit_loads_with_prayog_orbital_order(tmp_path):
+def test_nio_3pct_stoner_fit_loads_with_prayoga_orbital_order(tmp_path):
     from skfitter import workflow as J
     from skfitter.core import SKFitter
     files = {}

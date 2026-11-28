@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Indian Institute of Technology, Bombay
-"""Properties (phase M3, prayog_properties): framework, services and the physics of each calculator against exact
+"""Properties (phase M3, prayoga_properties): framework, services and the physics of each calculator against exact
 results.
 
 * Framework: the registry describes every calculator as JSON; unsuitable models are refused with the reason (spin
@@ -30,8 +30,8 @@ GRAPHENE = os.path.join(_paths.ROOT, "tests", "data", "models", "graphene_pz_mod
 
 @pytest.fixture(scope="module")
 def P():
-    import skfitter.properties as prayog_properties
-    return prayog_properties
+    import skfitter.properties as prayoga_properties
+    return prayoga_properties
 
 
 def _sheet(model, sigma):

@@ -5,7 +5,7 @@
 Each illustrative project's fitter gets random parameters (the same model for both codes); SKFitter's own methods
 (``plot_berry_curvature_sk``, ``compute_wilson_loops_sk``, ``compute_chern_numbers_sk``,
 ``plot_spin_berry_curvature_sk``, ``compute_anomalous_hall_conductivity``, ``compute_spin_hall_conductivity`` and
-``..._vs_temperature``) are compared with ``prayog_properties.run`` on ``SKModel.from_fitter``. SKFitter differentiates
+``..._vs_temperature``) are compared with ``prayoga_properties.run`` on ``SKModel.from_fitter``. SKFitter differentiates
 H by central differences, the Properties kernel analytically: agreement to ~1e-6 relative (refinement is switched off
 in the Hall sums so that both visit the same k-points).
 """

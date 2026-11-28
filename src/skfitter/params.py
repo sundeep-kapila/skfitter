@@ -649,7 +649,7 @@ def bundled_sets(folder: str = BUNDLED_DIR) -> Dict[str, dict]:
 
 def all_sets(enabled_only: bool = False, folder: str = BUNDLED_DIR) -> List[dict]:
     """The bundled sets as a list (``enabled_only``: those not switched off by an 'enabled': false entry), the shape
-    of PRAYOG's prayog_server.paramsets.all_sets for the sets SKFitter ships."""
+    of PRAYOGA's prayoga_server.paramsets.all_sets for the sets SKFitter ships."""
     sets = list(bundled_sets(folder).values())
     return [d for d in sets if d.get("enabled", True)] if enabled_only else sets
 

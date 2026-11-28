@@ -3,8 +3,8 @@
 """A DFT run given as one zip file ([dft] archive = "run.zip", and the same in [dft.extra]).
 
 The files are found by their role, not by an exact name: Quantum ESPRESSO's own names (qe_bands.xml, qe_scf.out, ...),
-the same with a run's seed in front (PRAYOG's downloads: <seed>_qe_bands.xml), pw.x's data-file-schema.xml, and for
-VASP vasprun.xml / KPOINTS. A zip inside the zip (PRAYOG's <seed>_qe_run.zip, which holds the raw bands.x spin files)
+the same with a run's seed in front (PRAYOGA's downloads: <seed>_qe_bands.xml), pw.x's data-file-schema.xml, and for
+VASP vasprun.xml / KPOINTS. A zip inside the zip (PRAYOGA's <seed>_qe_run.zip, which holds the raw bands.x spin files)
 is searched as well; a file at the top level wins over one in an inner zip. Two candidates for one role at the same
 level are an error that names them (give the member in the configuration: xml = "name/in/the/zip").
 

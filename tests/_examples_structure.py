@@ -38,7 +38,7 @@ def project(example_id):
     for role, name in ex["files"].items():
         stem = name[:-3] if name.endswith(".gz") else name
         sources[role] = _paths.example_file(example_id, stem)
-    project_dir = tempfile.mkdtemp(prefix=f"prayog-struct-{example_id}-")
+    project_dir = tempfile.mkdtemp(prefix=f"skfitter-struct-{example_id}-")
     dft = J.prepare_project(project_dir, ex["code"], sources, QUIET, QUIET)
     return project_dir, dft
 

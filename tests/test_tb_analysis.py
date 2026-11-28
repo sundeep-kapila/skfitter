@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Indian Institute of Technology, Bombay
-"""prayog_tb.analysis (phase M2c): band-edge requests checked and answered in plain JSON.
+"""prayoga_tb.analysis (phase M2c): band-edge requests checked and answered in plain JSON.
 
 * Requests get their defaults, malformed ones are refused; the field-point count drives the plan limits.
 * Hexagonal 2D lattices: K / K' found by themselves (60° and 120° cells) and the default path is Γ-M-K-Γ.
