@@ -469,11 +469,12 @@ def wannierberri_status(python=None):
     separate process; SKFitter itself never imports WannierBerri."""
     import subprocess
     import sys
-    exe = python or sys.executable
+    import tempfile
+    exe = python or sys.executable   # (in the temporary folder: importing WannierBerri writes wannierberri.out there)
     try:
         r = subprocess.run([exe, "-c", "import warnings; warnings.simplefilter('ignore'); import wannierberri as wb; "
                                        "print(getattr(wb, '__version__', '?'))"],
-                           capture_output=True, text=True, timeout=300)
+                           capture_output=True, text=True, timeout=300, cwd=tempfile.gettempdir())
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "version": None, "message": f"could not start {exe}: {exc}"}
     if r.returncode != 0:
