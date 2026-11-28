@@ -488,19 +488,59 @@ def wannierberri_status(python=None):
     return {"ok": True, "version": v, "message": ""}
 
 
+def uniform_energies(E, max_points: int = 200001):
+    """Fermi energies for a T = 0 run of WannierBerri's static calculators (AHC, SHC without tetrahedra), which bin
+    each state at ceil((E - E0) / dE) on a grid they take as evenly spaced (26.11 refuses an uneven list; 1.5-1.8 and
+    26.3-26.10 put the values of an uneven list on the wrong energies - e.g. a linspace with E_F = 0 added).
+    Returns (grid, index): an even list is returned as it is (index None); an uneven one becomes the coarsest even
+    grid holding every point (linspace(-0.3, 0.3, 12) and 0: 23 points), with grid[index] = the asked energies.
+    More than ``max_points`` points -> ValueError. The same rule as PRAYOGA's kT = 0 fix (prayoga_wb uniform_energies)."""
+    E = np.asarray(E, float)
+    u = np.unique(E)
+    if len(u) == len(E) and np.all(np.diff(E) > 0) and (len(E) <= 2 or np.allclose(
+            E, E[0] + (E[1] - E[0]) * np.arange(len(E)), rtol=0, atol=1e-9 * (E[1] - E[0]))):
+        return E, None
+    if len(u) == 1:
+        return u, np.zeros(len(E), int)
+    span = u[-1] - u[0]
+    tol = 1e-9 * max(span, 1.0)
+    step = 0.0
+    for d in np.diff(u):                                  # a common spacing (Euclid on floats, to within tol)
+        a, b = (d, step) if d >= step else (step, d)
+        while b > tol:
+            a, b = b, a % b
+            if b > a - tol:
+                b = 0.0
+        step = a
+    n = int(round(span / step)) + 1 if step > tol else max_points + 1
+    if n > max_points:
+        raise ValueError("WannierBerri at T = 0 needs evenly spaced Fermi energies, and these have no common spacing "
+                         f"(within {max_points} points): use an energy grid that holds E_F = 0 (an odd number of "
+                         "points on a range symmetric about 0, or a range with 0 on the grid)")
+    grid = u[0] + step * np.arange(n)
+    index = np.rint((E - u[0]) / step).astype(int)
+    if not np.allclose(grid[index], E, rtol=0, atol=max(tol, 1e-6 * step)):
+        raise ValueError("WannierBerri at T = 0 needs evenly spaced Fermi energies: these could not be placed on one "
+                         "grid")
+    return grid, index
+
+
 def run_wannierberri(npz, workdir, nk, efermi, ahc=True, spin=None, nkfft=None, python=None, log=print):
     """
     Run the WannierBerri bridge (external/wb_bridge.py, a separate GPL-2.0-or-later program) in its own process on
     the model ``npz`` (_hr.npz). ``spin``: (D, D, 3) Pauli matrices of the model's basis (then the SHC tensor is
     computed too). Returns the bridge's JSON: ahc.sigma (n_E, 3) S/cm [yz, zx, xy], shc.sigma (n_E, alpha, beta,
-    spin) (hbar/e) S/cm, mesh, seconds, version; plus 'wall' (s, including the start of the process).
+    spin) (hbar/e) S/cm, mesh, seconds, version; plus 'wall' (s, including the start of the process). The Fermi
+    energies need not be evenly spaced: WannierBerri runs on uniform_energies' even grid and the results are returned
+    at the asked energies ('efermi'; 'efermi_grid': the number of grid points it ran on).
     """
     import subprocess
     import sys
     import time
     os.makedirs(workdir, exist_ok=True)
+    grid, index = uniform_energies(efermi)
     job = {"model": os.path.abspath(npz), "spin": None, "nk": [int(x) for x in nk],
-           "nkfft": [int(x) for x in nkfft] if nkfft else None, "efermi": [float(x) for x in efermi],
+           "nkfft": [int(x) for x in nkfft] if nkfft else None, "efermi": [float(x) for x in grid],
            "ahc": bool(ahc), "shc": spin is not None, "out": os.path.join(workdir, "wb_result.json"),
            "workdir": os.path.abspath(workdir)}
     if spin is not None:
@@ -526,5 +566,11 @@ def run_wannierberri(npz, workdir, nk, efermi, ahc=True, spin=None, nkfft=None, 
         raise RuntimeError(f"WannierBerri failed (exit {r.returncode}); log in {workdir}/wb_log.txt:\n{tail}")
     with open(job["out"], encoding="utf-8") as f:
         out = json.load(f)
+    if index is not None:                                  # back to the asked energies
+        for key in ("ahc", "shc"):
+            if out.get(key) and out[key].get("sigma") is not None:
+                out[key]["sigma"] = np.asarray(out[key]["sigma"], float)[index].tolist()
+    out["efermi"] = [float(x) for x in np.asarray(efermi, float)]
+    out["efermi_grid"] = int(len(grid))
     out["wall"] = time.time() - t0
     return out

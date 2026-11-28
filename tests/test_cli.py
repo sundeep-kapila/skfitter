@@ -161,6 +161,26 @@ def test_run_and_bands(config):
     assert "Overall" in out and os.path.isfile(os.path.join(out_dir, "hbn_confidence.json"))
 
 
+
+def test_wbcheck_with_uneven_fermi_energies(config):
+    """S10: --ne 12 on -0.3 ... 0.3 (E_F added: uneven) runs both codes on an even 23-point grid and compares the 13
+    asked energies; they agree as on an even list (needs WannierBerri 26+ and the saved fit of test_run_and_bands)."""
+    from skfitter import wannier as W
+    if not W.wannierberri_status()["ok"]:
+        pytest.skip("needs WannierBerri 26+")
+    out_dir = os.path.join(os.path.dirname(config), "out")
+    if not os.path.isfile(os.path.join(out_dir, "hbn_fit.json")):
+        pytest.skip("needs the saved fit of test_run_and_bands")
+    code, out = run("wbcheck", config, "--nk", "6", "6", "1", "--ne", "12", "--tol", "2")
+    assert code == 0, out
+    assert "even grid of 23 points" in out
+    with open(os.path.join(out_dir, "hbn_wbcheck.json"), encoding="utf-8") as f:
+        r = json.load(f)
+    assert len(r["efermi"]) == 13 and r["efermi_grid"] == 23
+    for v in r["ahc"].values():
+        assert len(v["wannierberri"]) == 13
+        assert v["max_abs_diff"] < 1e-2 * (1 + max(abs(x) for x in v["skfitter"]))
+
 def test_start_from_takes_precedence_over_initial(config):
     """[fit.initial] only starts the parameters the previous fit lacks; start_from values are kept (and inside the
     [fit.bounds] given for them)."""

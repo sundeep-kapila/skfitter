@@ -1143,36 +1143,51 @@ def cmd_wbcheck(conf, args, log):
     work = os.path.join(out_dir, f"{name}_wbcheck")
     nk = [int(x) for x in args.nk] * (3 if len(args.nk) == 1 else 1)
     ef = np.union1d(np.linspace(args.emin, args.emax, int(args.ne)), [0.0])
+    try:                                    # WannierBerri at T = 0 needs an even grid (S10): both codes run on one
+        grid, pick = W.uniform_energies(ef)
+    except ValueError as exc:
+        raise ConfigError(f"{exc} (--emin {args.emin} --emax {args.emax} --ne {args.ne})")
     shc = _shc_components(args.shc)
     if args.workers:
         f.k_workers = int(args.workers)
     _say(f"WannierBerri {st['version']}; k-mesh {nk[0]}x{nk[1]}x{nk[2]}, {len(ef)} Fermi energies "
          f"({ef[0]:+.2f} ... {ef[-1]:+.2f} eV), T = 0, no refinement")
+    if pick is not None:
+        _say(f"The Fermi energies are not evenly spaced (E_F = 0 added): both codes run on an even grid of {len(grid)} "
+             f"points ({1e3 * (grid[1] - grid[0]):.4g} meV apart) and the asked energies are compared")
+
+    def at_asked(o):                         # SKFitter's values at the asked energies (its grid holds each of them)
+        e, v = np.asarray(o["efermi"], float), np.asarray(o["sigma"], float)
+        j = np.abs(e[None, :] - ef[:, None]).argmin(axis=1)
+        if np.max(np.abs(e[j] - ef)) > 1e-6 * max(1.0, float(np.ptp(grid))):
+            raise RuntimeError("SKFitter's energy grid does not hold the asked Fermi energies")
+        return v[j]
     with J_captured(log):
         info = W.export(f, work, name, formats=("npz",), tol=args.tol * 1e-3, log=log)
     band = W.compare_bands(f, info["files"]["npz"], n_random=100)
     if info["mesh"] is not None:
         _say(f"Model for WannierBerri: Löwdin H(R) on {'x'.join(map(str, info['mesh']))}, {info['n_R']} R blocks, "
              f"bands within 1 eV of E_F {band['sets']['random']['rms_near_fermi_meV']:.2f} meV RMS from SKFitter's")
-    res = {"nk": nk, "efermi": ef.tolist(), "wannierberri": st["version"], "model_mesh": info["mesh"],
+    res = {"nk": nk, "efermi": ef.tolist(), "efermi_grid": int(len(grid)), "wannierberri": st["version"],
+           "model_mesh": info["mesh"],
            "n_R": info["n_R"], "band_check": band["sets"], "ahc": {}, "shc": {}, "seconds": {}}
     t0 = time.time()
     sk_ahc = {}
     with J_captured(log):
         for c in "xyz":
-            _, _, o = f.compute_anomalous_hall_conductivity(nk=tuple(nk), component=c, efermi_range=(ef[0], ef[-1]),
-                                                            num_efermi=len(ef), smearing=0.0, refine=False,
-                                                            show=False)
-            sk_ahc[c] = np.interp(ef, o["efermi"], o["sigma"])
+            _, _, o = f.compute_anomalous_hall_conductivity(nk=tuple(nk), component=c,
+                                                            efermi_range=(grid[0], grid[-1]), num_efermi=len(grid),
+                                                            smearing=0.0, refine=False, show=False)
+            sk_ahc[c] = at_asked(o)
     res["seconds"]["skfitter_ahc"] = time.time() - t0
     t0 = time.time()
     sk_shc = {}
     with J_captured(log):
         for s, a, b in shc:
             _, _, o = f.compute_spin_hall_conductivity(nk=tuple(nk), spin=s, alpha=a, beta=b,
-                                                       efermi_range=(ef[0], ef[-1]), num_efermi=len(ef),
+                                                       efermi_range=(grid[0], grid[-1]), num_efermi=len(grid),
                                                        smearing=0.0, refine=False, show=False)
-            sk_shc[(s, a, b)] = np.interp(ef, o["efermi"], o["sigma"])
+            sk_shc[(s, a, b)] = at_asked(o)
     res["seconds"]["skfitter_shc"] = time.time() - t0
     spin = np.stack(info["kernel"].spin_operators(), axis=-1) if shc else None
     nkfft = None
