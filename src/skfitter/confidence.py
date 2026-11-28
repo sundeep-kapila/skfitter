@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """How far an anomalous / spin Hall conductivity computed from a fitted SK model can be trusted: checks of the model
 against the DFT data that matter for Berry-phase responses (``skfitter confidence``).
 

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """SKFitter f orbitals: the general Slater-Koster construction (it reproduces the closed-form s, p, d blocks, so the
 same code gives the f blocks), the l = 3 angular-momentum matrices and spin-orbit splitting, f in a full model (fast
 Hamiltonian = reference, atomic spin-orbit limit), the jobs layer (projections, defaults, layout) and the parameter

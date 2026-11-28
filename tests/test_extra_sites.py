@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """SKFitter extra_sites: basis sites that are not atoms (an orbital in a vacancy, an empty sphere). hBN p_z plus a
 p_z orbital at the hexagon centre: the site is added after the atoms, brings no electrons, gets its own on-site energy
 and integrals, and decoupled it leaves the atoms' bands unchanged (fast model = reference Hamiltonian)."""

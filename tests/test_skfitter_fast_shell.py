@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Per-shell models on a cell symmetric only to symprec: bonds slightly off their shell distance get V_n (r_n/r)^eta
 in the reference path, and the fast path must do the same (otherwise check_fast_model fails and every fit falls back
 to the slow reference evaluation)."""

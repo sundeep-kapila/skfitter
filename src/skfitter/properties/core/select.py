@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Shared input handling: which bands, how many are occupied, the k-path of a calculation."""
 from __future__ import annotations
 

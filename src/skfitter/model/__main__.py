@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Band edges and their field dependence from the command line (the web plots come with phase M2c).
 
     python -m skfitter.model edges  MODEL [--modify MODS.json] [--n-valence N]

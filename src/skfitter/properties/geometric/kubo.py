@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Kubo-formula building blocks of the Berry-phase family (ported from SKFitter's step 4, same conventions):
 
 * ``curvature(H, A, B, bands)``: Ω_n = −2 Im Σ_{m≠n} <n|A|m><m|B|n>/(E_n − E_m)², pairs closer than

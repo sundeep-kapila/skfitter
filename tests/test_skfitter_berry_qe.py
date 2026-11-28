@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """SKFitter on the valley Berry-curvature demos made with tools/qe_2d (PBE, pslibrary PAW, no spin-orbit coupling):
 monolayer hBN and graphene on hBN. Both break inversion, so the Berry curvature peaks at K and K' with opposite signs.
 

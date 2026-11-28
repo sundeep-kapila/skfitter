@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Site moments from a pw.x SCF output (read_qe_site_moments): the up / down direction of every site's exchange
 splitting for Quantum ESPRESSO data, as the MAGMOM signs are for VASP. Without them an antiferromagnet (MnTe,
 EuMn2Bi2) would be fitted with all moments parallel."""

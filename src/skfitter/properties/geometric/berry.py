@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Berry curvature (path and k-plane map) and spin Berry curvature (path)."""
 from __future__ import annotations
 

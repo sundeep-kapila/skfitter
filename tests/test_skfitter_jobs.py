@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """skfitter_jobs: the Qt-free SKFitter layer shared by the desktop GUI and the web server.
 
 The first group needs only numpy + matplotlib.  The second group needs skfitter.py's own dependencies

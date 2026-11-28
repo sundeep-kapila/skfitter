@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """On-site mixing (onsite_mixing): the on-site terms beyond one energy per orbital group that the site symmetry
 allows - mixing of groups of the same symmetry type, of families on sites without inversion, and the crystal field
 of a group the site splits further."""

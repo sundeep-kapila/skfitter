@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """A DFT run given as one zip file ([dft] archive = "run.zip", and the same in [dft.extra]).
 
 The files are found by their role, not by an exact name: Quantum ESPRESSO's own names (qe_bands.xml, qe_scf.out, ...),

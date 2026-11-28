@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """S7: the command lines print non-ASCII text (λ, σ, Å, Γ, μ_B) on consoles with a narrow code page (Windows cp1252,
 or output redirected to a file there) without UnicodeEncodeError."""
 import io

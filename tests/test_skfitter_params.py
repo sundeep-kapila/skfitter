@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """SKFitter starting values from parameter sets (skfitter_params.py): reading the source formats, the shipped sets,
 and mapping a set onto a model. numpy only - runs everywhere."""
 import io

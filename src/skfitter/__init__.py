@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """SKFitter: symmetry-resolved Slater-Koster tight-binding models fitted to DFT band structures.
 
     from skfitter import SKFitter             # the fitting engine (skfitter.core)

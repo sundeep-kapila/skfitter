@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Spin Hall conductivity with directions given as Cartesian vectors (e.g. the [111] frame of a kagome plane):
 a vector along an axis gives the same result as the axis name, and the spin operator is linear in the direction."""
 import contextlib

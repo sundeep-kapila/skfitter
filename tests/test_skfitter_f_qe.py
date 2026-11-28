@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """SKFitter f orbitals on Quantum ESPRESSO data made with tools/qe_f_material (PBE, SSSP pseudopotentials, no SOC):
 fcc Ce (metal, 4f band at E_F) and CeO2 (fluorite, an empty 4f band in the gap). Reading the files (bands, k-path,
 Fermi level, f projections), the f band centre as on-site start, a Ce model with s, d, f, and a CeO2 fit with O p

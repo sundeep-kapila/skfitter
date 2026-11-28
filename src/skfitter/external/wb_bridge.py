@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 #
 # wb_bridge.py - run WannierBerri on a tight-binding model stored in files, and write the results as JSON.
 #
-# This script is a separate program. SKFitter (AGPL-3.0) never imports it or WannierBerri: `skfitter wbcheck`
-# writes the model and a job file, runs this script with the same Python interpreter in its own process, and
-# reads the JSON it writes. The script imports only numpy and WannierBerri (GPL-2.0), and is licensed under the
+# This script is a separate program. SKFitter (AGPL-3.0-or-later) never imports it or WannierBerri:
+# `skfitter wbcheck` writes the model and a job file, runs this script with the same Python interpreter in its own
+# process, and reads the JSON it writes. The script imports only numpy and WannierBerri (GPL-2.0), and is licensed under the
 # GNU General Public License, version 2 or (at your option) any later version.
 #
 # Usage:  python wb_bridge.py JOB.json

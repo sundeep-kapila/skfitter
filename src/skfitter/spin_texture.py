@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """The DFT spin texture: <sigma_x>, <sigma_y>, <sigma_z> of every band at every k-point of a spinor (spin-orbit or
 non-collinear) run, read from Quantum ESPRESSO or VASP into one form:
 

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Run every command-line calculation behind the figures and tables of the SKFitter paper.
 
     python paper/run_examples.py --jobs 16           # everything, 16 calculations at a time

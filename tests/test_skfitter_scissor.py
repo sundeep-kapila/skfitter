@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """SKFitter's scissor (phase M2c): the DFT conduction bands are shifted before fitting.
 
 * The fitted window's conduction bands move by exactly delta, the valence bands not at all; repeated calls add.

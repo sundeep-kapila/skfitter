@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Fig. 4: MnTe altermagnet - spin-resolved bands (a) and the spin splitting of the top valence band (b), DFT
 against the final (symmetry-split, 5-shell) model and the unsplit per-shell model. Needs
 skfitter bands --spin  for examples/mnte/skfitter.toml and examples/mnte/steps/shell.toml."""

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """SKFitter's AHC and SHC against WannierBerri (optional; skipped when WannierBerri 26+ is not installed): the
 bridge (skfitter/external/wb_bridge.py, run in its own process) must reproduce SKFitter's Fermi-sea sums on the same
 k-mesh at T = 0. Bcc Fe (iron-soc-qe), orthogonal, spin-orbit, magnetic along z."""

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Brillouin-zone integration of band quantities: Gaussian smearing and the linear tetrahedron (3D) / triangle (2D)
 method (no Blöchl corrections), on a uniform Γ-centred mesh.
 

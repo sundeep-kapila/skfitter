@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """SKFitter 1.1.3 fixes (claude/skfitter-open-issues.md S1-S6).
 
 * S1 spin-orbit on a DFT run without spin-orbit: an error when its up and down bands are the same (hBN, NiO 3% when

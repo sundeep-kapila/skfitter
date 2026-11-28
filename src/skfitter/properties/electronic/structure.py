@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Electronic structure: bands with orbital / spin weights, DOS and projected DOS, band edges and gaps, effective
 masses, and the comparison of several models on one path."""
 from __future__ import annotations

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Model-level modifiers (phase M2a): fields and gap changes applied on top of an unchanged base model.
 
     from skfitter.model import apply

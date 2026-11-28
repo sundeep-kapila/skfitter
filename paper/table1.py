@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Table 1 of the paper from the command-line reports: the model shown in Fig. 2 (skfitter.toml), its RMSE over all
 fitted bands and within E_F +- 1 eV, and the +-1 eV error of the three model classes (decay law, per shell,
 symmetry-split groups; steps/*.toml). Writes paper/figures/table1.tex (the rows of the paper's table) and table1.md."""

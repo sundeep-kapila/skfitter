@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """API stability: the names other programs import from SKFitter exist with the call signatures they use.
 
 PRAYOG-QP's web server and desktop program drive SKFitter through skfitter.workflow (as ``J``), skfitter.structure

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Properties (phase M3): the migrated calculators give SKFitter's step-4 numbers on the same models.
 
 Each illustrative project's fitter gets random parameters (the same model for both codes); SKFitter's own methods

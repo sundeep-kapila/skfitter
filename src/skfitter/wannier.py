@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Export of a fitted SK model to the Wannier90 formats, and the check that the written model has the same bands.
 
     from skfitter import wannier as W

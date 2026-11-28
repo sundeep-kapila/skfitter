@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Anomalous and spin Hall conductivity: Fermi-sea Kubo formula on a uniform mesh with adaptive refinement (the
 conventions of SKFitter's Berry-phase routines)."""
 from __future__ import annotations

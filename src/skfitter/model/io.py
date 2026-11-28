@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Reading any SKFitter model file: ``load_model(path)`` returns the right class for the file.
 
     from skfitter.model import load_model

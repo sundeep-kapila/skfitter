@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Cubic f groups (f_a2u, f_t1u, f_t2u): combinations of the tesseral f orbitals, split by an O_h site symmetry."""
 import numpy as np
 import pytest

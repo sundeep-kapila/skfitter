@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """The structure, neighbour and parameter views (skfitter_structure) on all illustrative projects.
 
 1. reference files      tests/baselines/structure/<example>.json (make_structure_baselines.py)

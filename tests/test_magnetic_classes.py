@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Site classes with magnetic moments ([model] site_classes = "magnetic") and the exchange splitting per class
 ([model] exchange = "class"), SKFitter 1.1.1.
 

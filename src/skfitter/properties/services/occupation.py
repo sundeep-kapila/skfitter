@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Occupations: Fermi-Dirac at a temperature, the number of occupied bands, carriers from a density of states."""
 from __future__ import annotations
 

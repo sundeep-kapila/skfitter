@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """A DFT run given as one zip ([dft] archive, [dft.extra] archive; skfitter.dft_archive) and the DFT spin texture
 ([dft] spin; skfitter.spin_texture): files found by role (QE names, a run's seed in front, a zip inside the zip as in
 PRAYOG's downloads), clear errors for missing or ambiguous files, the bands.x lsigma files read and checked against

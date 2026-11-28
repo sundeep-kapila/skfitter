@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """prayog_tb.analysis (phase M2c): band-edge requests checked and answered in plain JSON.
 
 * Requests get their defaults, malformed ones are refused; the field-point count drives the plan limits.

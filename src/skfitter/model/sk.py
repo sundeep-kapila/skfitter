@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """SKModel: a fitted SKFitter model as real-space blocks (one of the two model classes of skfitter.model).
 
 The model holds what the fit means and nothing of the DFT run: the cell, the sites with their orbitals, the

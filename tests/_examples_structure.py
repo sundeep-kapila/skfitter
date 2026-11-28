@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Helpers for the structure / neighbour tests: the DFT data (meta) and the model of each illustrative project."""
 import json
 import os

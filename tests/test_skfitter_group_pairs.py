@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Two-centre integrals per pair of orbital groups (skfitter: integral_keys, group_unit_blocks, check_orbital_symmetry).
 
 MoS2 (tests/data/examples/mos2-TMDC-2D, hexagonal, c along z) with Mo d split into dz2 / d_e1 / d_e2 and S p into

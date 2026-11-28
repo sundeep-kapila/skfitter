@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Properties (phase M3, prayog_properties): framework, services and the physics of each calculator against exact
 results.
 

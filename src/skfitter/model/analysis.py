@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Band-edge analyses as one request -> one JSON-ready answer (phase M2c), for the web pages and scripts.
 
     from skfitter.model.analysis import check_request, analyse

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Fig. 2 of the paper: Slater-Koster fits (model of Table 1) against the QE bands of seven systems, and the error
 within E_F +- 1 eV of the three model classes. Needs the outputs of  skfitter fit  for the examples."""
 import matplotlib

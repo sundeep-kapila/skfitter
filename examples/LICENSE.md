@@ -9,5 +9,6 @@ Copyright (c) 2026 Sundeep Kapila, Bhaskaran Muralidharan and Satadeep Bhattacha
 
 When you use the data, please cite the SKFitter paper (see `CITATION.cff` at the top of the repository).
 
-The SKFitter program itself (`src/`, `tests/*.py`, `paper/*.py`) is licensed under the GNU Affero General Public
-License v3.0 only (`LICENSE` at the top of the repository).
+The SKFitter program itself (`src/`, `tests/*.py`, `paper/*.py`, `tools/*.py`), copyright Indian Institute of
+Technology, Bombay, is licensed under the GNU Affero General Public License v3.0 or (at your option) any later version
+(AGPL-3.0-or-later; `LICENSE` at the top of the repository).

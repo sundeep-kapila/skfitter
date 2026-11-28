@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Topology of 2D layers: Wilson loops (Berry phases) around K and K', Chern and valley Chern numbers
 (Fukui-Hatsugai-Suzuki). Ported from SKFitter's step 4 (same constructions and numbers)."""
 from __future__ import annotations

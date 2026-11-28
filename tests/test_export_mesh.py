@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """S9: a non-orthogonal model's Löwdin H(R) is sampled with 1 k-point along every lattice direction its hoppings do
 not reach (hBN monolayer: n×n×1), for the automatic mesh, the default mesh and a given mesh (reduced, with a note).
 The rule is the one PRAYOGA's export applied before 1.1.4 (products/skfitter.py periodic_mesh), so both give the same

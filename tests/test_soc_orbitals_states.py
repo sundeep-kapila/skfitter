@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """[model] soc_orbitals (which orbital families carry on-site spin-orbit coupling) and model_states_only for magnetic
 data: a non-collinear spin-orbit run (bcc Fe) and a collinear antiferromagnet (MnTe, spin-up and spin-down states
 merged in energy order)."""

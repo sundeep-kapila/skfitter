@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Typed inputs of a calculator. Each checks and fills a value and describes itself for the generated web form
 (``schema()``). A value of None (or a missing key) takes the default."""
 from __future__ import annotations

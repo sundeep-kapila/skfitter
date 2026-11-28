@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Test helpers: the package from src/ (or an installed skfitter), matplotlib off screen, the example data."""
 import importlib.util
 import os

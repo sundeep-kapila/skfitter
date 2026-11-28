@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Write tests/baselines/structure/<example>.json: the cell, shells and per-site neighbour counts of every
 illustrative project, as skfitter_structure computes them (checked by test_skfitter_structure.py).
 

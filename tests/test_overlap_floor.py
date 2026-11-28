@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Non-orthogonal fits: the overlap_floor penalty keeps the smallest eigenvalue of S(k) above a floor, so a fit cannot
 make S nearly singular at a few k-points (Mn3Ir at Gamma), and overlap_conditioning reports it."""
 import contextlib

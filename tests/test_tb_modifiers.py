@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Model-level modifiers and the band-edge tools (prayog_tb, phase M2a), checked against exact statements.
 
 * Angular momentum: our L matrices are SKFitter's (p, d, f), obey [Lx, Ly] = i Lz and L^2 = l(l+1).

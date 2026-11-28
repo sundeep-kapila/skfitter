@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Fig. 3: Berry-phase properties of the fitted models against first-principles references.
 (a) Fe anomalous Hall conductivity against E; (b) Fe AHC against the spin-orbit strength, with Yao et al. (2004);
 (c) Pt spin Hall conductivity with Guo et al. (2008). Needs  skfitter berry  for examples/iron and examples/platinum.

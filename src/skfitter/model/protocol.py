@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """The common interface of SKFitter's tight-binding models, and a check that a model honours it.
 
 Every model class (``SKModel``: an SKFitter fit with its parameters; ``TBModel``: numbers only - SK models

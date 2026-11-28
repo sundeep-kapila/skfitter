@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """The DFT spin texture as a fit target (SKFitter.set_spin_targets, fit(spin_weight=...), spin_error_report) on bcc Fe
 with spin-orbit coupling (iron-soc-qe): the model's <sigma> from the fast model equals the one from the properties
 Kernel (orthogonal and non-orthogonal), residuals vanish for the model's own spin, degenerate states are left out,

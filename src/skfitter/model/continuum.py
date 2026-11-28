@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Continuum (k·p) wire models, discretized on a grid (phase SC3).
 
 A band edge near k0 described by

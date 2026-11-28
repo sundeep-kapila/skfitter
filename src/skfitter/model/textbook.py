@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Small textbook models in the common model type, for teaching, examples and tests.
 
 * ``mos2_three_band()``  monolayer MoS2 in the three-band model of Liu, Shan, Yao, Yao and Xiao, Phys. Rev. B 88,

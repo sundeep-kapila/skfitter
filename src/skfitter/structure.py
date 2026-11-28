@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """
 The crystal structure, neighbour shells and bond-resolved parameters of an SKFitter model, as plain data for a viewer.
 

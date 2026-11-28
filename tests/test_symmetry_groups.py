@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """symmetry_groups (skfitter character --suggest): the finest orbital groups the crystal symmetry allows for an
 element's shell, the on-site terms its site symmetry still allows, and the site point group."""
 import pytest

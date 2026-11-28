@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Shared helpers of the figure scripts: read the outputs that ``skfitter fit`` / ``berry`` / ``character`` wrote into
 examples/<id>/out/."""
 import json

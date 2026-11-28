@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """The calculator interface: one class per property. What it declares (requirements, inputs, cost, results) is used
 by the runner, the server (checks, plan limits), the web form and the help.
 

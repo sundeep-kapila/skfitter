@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """The ``skfitter`` command line on the hBN example: configuration checks, info, character, fit (+ Berry curvature,
 Wilson loops and hybrid Wannier centres), bands of the saved fit, and the error messages of a bad configuration."""
 import contextlib

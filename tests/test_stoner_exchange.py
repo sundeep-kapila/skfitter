@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """SKFitter 1.1.2: the Stoner-tied exchange ([model] exchange = "stoner": Δ of a class = I_<El>_<x> × |m_class|),
 the fixed-η fallback of shell_start_from_decay, and the moment advisory of info / character --suggest.
 

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """The common model type (skfitter.model): one interface for SKFitter fits and their models written out as numbers.
 
 * On every illustrative project (random parameters, every key of the model): the SK model passes the interface

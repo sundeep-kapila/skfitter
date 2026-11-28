@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Issue 38, step 1: every model file and property result is read with its format marker in either spelling,
 prayog-... (written by SKFitter up to 1.1.x and PRAYOGA so far) and prayoga-... (the spelling a later release will
 write); SKFitter 1.1.4 still writes prayog-... so older readers keep working."""

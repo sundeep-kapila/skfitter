@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Hybrid Wannier charge centres (Wilson loops along a reciprocal lattice vector) and the invariants read from them:
 the Chern number of a plane (winding of the summed centres) and the Z2 index of a time-reversal-invariant plane
 (Soluyanov and Vanderbilt, Phys. Rev. B 83, 235401 (2011); Yu, Qi, Bernevig, Fang and Dai, Phys. Rev. B 84,

@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "Symmetry-resolved Slater-Koster tight-binding models fitted to DFT band structures, with Berry-phase properties"
 readme = "README.md"
 requires-python = ">=3.10"
-license = "AGPL-3.0-only"
+license = "AGPL-3.0-or-later"
 license-files = ["LICENSE"]
 authors = [
     { name = "Sundeep Kapila", email = "sundeep.kapila@swasth.org" },

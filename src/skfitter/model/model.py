@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """TBModel: a general real-space tight-binding model - on-site blocks per site and hopping blocks per (i, j, R).
 
 This is the model type that holds numbers only (no parameters): SKFitter models written out as numbers (kind

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Running calculators: requirements, inputs, cost, the run itself, and the result file ``prayog-property-result``.
 
     from skfitter.properties import run

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Hybrid Wannier charge centres, Chern numbers and Z2 (skfitter.properties, calculator geometric.wcc) on textbook
 models with known answers: the Haldane model (Chern ±1 / 0), the Kane-Mele model (Z2 = 1 / 0) and the atomic limit
 (the centre sits on the orbital that holds the electron, which checks the gauge closing the loops)."""

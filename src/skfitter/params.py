@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Starting values and bounds for an SKFitter fit from published tight-binding parameter sets.
 
 SKFitter fits on-site energies ``e_orbit<eq>_<El>_<sub>``, two-centre integrals ``v_<type>_0`` (one value per orbital

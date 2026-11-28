@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """The Bloch kernel: H(k), its k-derivatives, eigenstates and operators of any common model, for many k at once.
 
     K = Kernel(model)

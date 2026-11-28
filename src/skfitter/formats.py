@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """File-format markers shared with PRAYOGA (issue 38, step 1).
 
 The model and property-result files carry a ``format`` marker: ``prayog-sk-model``, ``prayog-tb-model``,

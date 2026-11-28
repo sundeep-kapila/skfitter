@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Exchange splitting per symmetry subshell (magnetic_orbitals may name d_t2g, d_eg, pz, ... next to families).
 
 Bcc Fe (tests/data/examples/iron-soc-qe: QE, spin-orbit, moment along z; cubic axes along x, y, z, so d can be split

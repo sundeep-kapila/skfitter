@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """The ``skfitter`` command: fit Slater-Koster tight-binding models to DFT bands and compute Berry-phase properties.
 
     skfitter info       CONFIG           the DFT data, the crystal and the model the configuration builds

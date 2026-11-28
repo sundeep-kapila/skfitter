@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """The suggestion table of the paper: the orbitals the symmetry-split EuMn2Bi2 model lacks, as ``skfitter character --suggest``
 ranks them (examples/eumn2bi2/suggest.toml), next to the error of the split model with each orbital added alone
 (steps/<orbital>.toml) and of the final model with all of them (skfitter.toml). Writes paper/figures/table_suggest.tex

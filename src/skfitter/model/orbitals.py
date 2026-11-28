@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Orbital names and angular-momentum matrices in SKFitter's real-orbital basis.
 
 Labels are SKFitter's (``px``, ``py``, ``pz``; ``dxy``, ``dyz``, ``dzx``, ``dx2y2``, ``dz2``; the seven f functions in

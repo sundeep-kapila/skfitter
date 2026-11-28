@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Fig. 5: EuMn2Bi2 - building the model up orbital by orbital. (a) orbital character of the DFT states at Γ
 (skfitter character); (b) error of every step (skfitter fit steps/*.toml and skfitter.toml); (c) DFT bands with the
 decay-law and the final model."""

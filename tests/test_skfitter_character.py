@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Orbital character of the fitted bands at one k-point (set-up step, 'Orbital character' tab)."""
 import numpy as np
 import pytest

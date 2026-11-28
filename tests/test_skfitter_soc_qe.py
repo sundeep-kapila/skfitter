@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """SKFitter with spin-orbit coupling on Quantum ESPRESSO data made with tools/qe_2d (graphene_soc: PBE, fully
 relativistic PAW, non-collinear): reading the SOC files, on-site starting values with the C 2s band 20 eV deep and
 vacuum states in the cell, an s + p fit with spin-orbit coupling, and the SOC signatures of the fitted model -

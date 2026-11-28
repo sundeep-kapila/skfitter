@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Continuum (k·p) wire models on a grid (prayog_tb.continuum, phase SC3).
 
 * Bulk: the discretized bands converge to the k·p bands as the grid is refined (error ~ (k a)^2, quartered when a

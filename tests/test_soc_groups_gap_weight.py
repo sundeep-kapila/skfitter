@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Spin-orbit lambda per symmetry subshell block (soc_orbitals may name d_t2g, d_eg, pxy, pz, ... next to families)
 and gap-weighted residuals (fit(gap_weight=...)).
 

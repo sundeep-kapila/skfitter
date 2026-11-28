@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Physical constants and units of the Properties module: one place for every number (CODATA 2018).
 
 Energies in eV (relative to E_F = 0 of the model), lengths in Å, k in 1/Å (including 2π), Berry curvature in Å²,

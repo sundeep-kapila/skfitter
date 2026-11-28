@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Two-centre integrals per element pair: names v_<El1>_<orb1>-<El2>_<orb2>_<integral>_<shell>, shells counted per
 element pair (0 = the pair's nearest bond), the decay law referred to each pair's nearest bond, and the conversion
 of parameter sets saved with the older element-independent names (rc4), which must give exactly the same bands."""

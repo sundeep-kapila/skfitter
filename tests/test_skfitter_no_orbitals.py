@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """SKFitter: atoms whose element has no orbitals chosen are left out of the tight-binding model (allowed as long
 as some element has orbitals). hBN with p_z on the boron site only (the core also takes the
 set-up per site, which lets one element-like group be empty with a one-element test case)."""

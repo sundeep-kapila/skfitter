@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Engines of the property calculators. The native (numpy) engine is the only one in this release; the hooks stay
 so that a calculator can list others in ``engines`` and ``P.run(..., engine=...)`` can pick one.
 """

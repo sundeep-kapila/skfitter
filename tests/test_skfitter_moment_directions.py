@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """General moment directions: the exchange term is -(delta/2) n_i . sigma with n_i the direction of site i's moment
 (read from a non-collinear DFT run, or s_i z for a collinear one)."""
 import os

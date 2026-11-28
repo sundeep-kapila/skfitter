@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Band data off the k-path ([dft.extra] / SKFitter.set_extra_kpoints): a second data set fitted with the path, with
 a held-out part that is only reported. Bcc Fe (iron-soc-qe): path k-points re-used as 'extra' points must give the
 same errors as on the path."""

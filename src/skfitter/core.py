@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """
 skfitter.core: the SKFitter class (Slater-Koster tight-binding fit to DFT bands from VASP or Quantum ESPRESSO).
 

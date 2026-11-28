@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """Wannier90 export (skfitter.wannier): an orthogonal model is written exactly (_hr.dat, _tb.dat, _hr.npz read back
 give SKFitter's bands to 1e-9 eV), the files follow the Wannier90 layout, and the text files are skipped above the
 size limit. Bcc Fe (iron-soc-qe), spin-orbit."""

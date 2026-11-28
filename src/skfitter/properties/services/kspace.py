@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """k-space sampling: paths, uniform meshes, k-planes, the first Brillouin zone and the valleys of hexagonal zones.
 
 Fractional k are in units of the reciprocal lattice vectors (rows of ``reciprocal(model)``, with 2π); Cartesian k in

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Indian Institute of Technology, Bombay
 """S8: the fit report, the orbital suggestions, the spin-resolved bands and the confidence checks are public
 functions in skfitter.workflow (fit_report, suggest, spin_bands, confidence); the command line calls them. Their
 output equals SKFitter 1.1.3's CLI output (checked on the graphene, MnTe and iron examples when 1.1.4 was made:
