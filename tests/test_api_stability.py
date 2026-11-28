@@ -26,6 +26,7 @@ WORKFLOW = """
     config_from_settings param_group config_signature MODEL_OPTIONS site_class_rows site_class_lines
     moment_advice fitter_moment_advice advice_lines exchange_lines magnetic_from_moments magnetic_possible
     model_magnetic dft_window
+    fit_report suggest spin_bands confidence at_bounds
 """.split()
 STRUCTURE = ["neighbour_view", "param_map", "structure_view"]
 CORE = ["SKFitter", "normalise_extra_sites", "migrate_legacy_keys", "has_legacy_hoppings", "convert_legacy_hoppings",
@@ -45,7 +46,10 @@ SKFITTER_METHODS = ["convert_legacy_params", "build_hamiltonian", "_get_param_ke
 PARAMS = ["bundled_sets", "all_sets", "model_environment", "summary", "load_file", "save_file", "starting_values", "preview",
           "import_files", "empty_set", "edit_onsite", "ParamSetError", "Z_OF"]
 MODEL = ["SKModel", "TBModel", "load_model", "model_from_dict", "MODEL_SUFFIX", "SK_FORMAT", "TB_FORMAT"]
-WANNIER = ["export", "read_hr", "write_hr", "write_tb", "write_centres", "write_npz", "write_report", "compare_bands"]
+WANNIER = ["export", "read_hr", "write_hr", "write_tb", "write_centres", "write_npz", "write_report", "compare_bands",
+           # 1.1.4: S9 export mesh, S10 even Fermi grid
+           "kernel_of", "hr_blocks", "band_rms_near_fermi", "auto_blocks", "default_mesh", "periodic_axes",
+           "periodic_mesh", "AUTO_MESHES", "uniform_energies", "run_wannierberri", "wannierberri_status"]
 CONFIDENCE = ["report", "summary_lines"]
 
 # keyword parameters the callers pass (a subset: new ones may be added, these must stay)
@@ -70,6 +74,15 @@ SIGNATURES = {
     ("workflow", "magnetic_from_moments"): ["meta"],
     ("core", "magnetic_site_classes"): ["structure", "moments", "symprec", "moment_tol"],
     ("workflow", "update_sidecar"): ["project_dir", "seed"],
+    # 1.1.4 (S8): what the command line shows, for front ends
+    ("workflow", "fit_report"): ["fitter", "result", "wall", "name"],
+    ("workflow", "suggest"): ["cfg", "dft", "project_dir", "opts", "bands", "cutoff", "projwfc", "log"],
+    ("workflow", "spin_bands"): ["fitter", "dft"],
+    ("workflow", "confidence"): ["fitter", "dft", "extra_dft", "project_dir", "name", "window", "erange", "tail_mesh"],
+    ("wannier", "export"): ["fitter", "directory", "seed", "mesh", "formats", "tol", "log"],
+    ("wannier", "periodic_mesh"): ["kernel", "mesh"],
+    ("wannier", "uniform_energies"): ["E", "max_points"],
+    ("wannier", "run_wannierberri"): ["npz", "workdir", "nk", "efermi", "ahc", "spin", "nkfft"],
     ("params", "all_sets"): ["enabled_only"],
     # PRAYOG phase-b-labels (92e9e8e)
     ("core", "parse_integral_key"): ["key"],

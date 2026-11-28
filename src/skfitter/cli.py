@@ -423,53 +423,9 @@ def _band_outputs(conf, fitter):
     return base + "_bands.dat", base + "_bands.png"
 
 
-def _at_bounds(params, bounds):
-    """Parameters that ended within 0.1 % of the width of their bounds from a bound."""
-    out = []
-    for k, (lo, hi) in (bounds or {}).items():
-        v, w = params.get(k), float(hi) - float(lo)
-        if v is not None and w > 1e-3 and (v - lo < 1e-3 * w or hi - v < 1e-3 * w):
-            out.append(k)
-    return out
-
-
 def _report(conf, fitter, r, wall):
-    rep = fitter.fit_error_report(fermi_window=1.0)
-    out = {"name": conf["name"], "n_params": len(fitter._get_param_keys()), "rmse_meV": round(1e3 * r["rmse"], 2),
-           "errors_meV": {k: round(float(v), 2) for k, v in (r.get("report") or {}).items() if v is not None},
-           "near_fermi_1eV_meV": round(float(rep["near_fermi"]), 2), "wall_s": round(wall, 1),
-           "parameters": {k: float(v) for k, v in fitter.opt_params.items()},
-           "at_bounds": _at_bounds(fitter.opt_params, r.get("bounds"))}
-    xt = fitter.exchange_table(fitter.opt_params) if getattr(fitter, "exchange", "global") != "global" else []
-    if xt:                                          # the exchange splitting of every class (stoner: I x |m|)
-        out["exchange_per_class"] = xt
-    if r.get("cancelled"):
-        out["stopped"] = True                       # Ctrl+C: best parameters so far, not converged
-    try:                                            # the gaps near E_F that control Berry-curvature responses
-        g = fitter.gap_error_report()
-        out["gaps_near_fermi"] = {"rms_meV": round(g["rms_meV"], 2), "median_relative": round(g["median_relative"], 3),
-                                  "n_pairs": g["n_pairs"]}
-    except Exception:  # noqa: BLE001
-        pass
-    try:                                            # off-path k-points ([dft.extra]): fitted and held out
-        xr = fitter.extra_error_report()
-        if xr:
-            out["extra_kpoints"] = {w: {k: (round(v, 3) if isinstance(v, float) else v) for k, v in d.items()}
-                                    for w, d in xr.items()}
-    except Exception:  # noqa: BLE001
-        pass
-    try:                                            # the DFT spin texture ([dft] spin, [dft.extra] spin)
-        sr = fitter.spin_error_report()
-        if sr:
-            out["spin_texture"] = {w: {k: (round(v, 3) if isinstance(v, float) else v) for k, v in d.items()}
-                                   for w, d in sr.items()}
-    except Exception:  # noqa: BLE001
-        pass
-    if fitter.non_orthogonal:
-        try:
-            out["overlap_min_eig"] = {k: round(v, 4) for k, v in fitter.overlap_conditioning().items()}
-        except Exception:  # noqa: BLE001
-            out["overlap_min_eig"] = None
+    from skfitter import workflow as J
+    out = J.fit_report(fitter, r, wall, name=conf["name"])
     path = os.path.join(conf["output"], f"{conf['name']}_report.json")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(out, f, indent=1)
@@ -613,60 +569,17 @@ def _toml_orbitals(config: dict) -> str:
 
 
 def _suggest_orbitals(conf, args, dft, log):
-    """skfitter character CONFIG --suggest: the orbital families the model lacks, ranked over the fitted bands."""
-    import copy
-
+    """skfitter character CONFIG --suggest: the orbital families the model lacks, ranked over the fitted bands
+    (workflow.suggest), printed and written to <name>_orbital_suggestions.json."""
     from skfitter import workflow as J
-    cfg = conf["cfg"]
-    if args.bands == "fit":
-        w = J.dft_window(dft, bool(cfg["include_soc"]), int(cfg["n_bands_below"]), int(cfg["n_bands_above"]), cfg)
-        if w is None:
-            raise ConfigError("the number of electrons is not known: give --bands as a range, e.g. 10-20")
-        idx = w["indices"]
-    else:
-        a, _, b = args.bands.partition("-")
-        idx = list(range(int(a), int(b or a) + 1))
-    opts = conf["opts"]
-    fw = float(opts.get("fermi_weight", 1.0)) if opts.get("add_weight_at_fermi_bands", float(opts.get("fermi_weight", 1.0)) > 1) else 1.0
-    fwin = float(opts.get("fermi_window", 0.5))
-    per_state = 1.0 if (cfg["include_soc"] or dft["E"].get("down") is not None) else 2.0
-    with J.captured(log):
-        f0 = J.build_fitter(cfg, conf["output"])
-    n0 = len(f0._get_param_keys())
-    orb = {}                                    # the model's orbitals as built (elements not named get defaults)
-    for site, labs in zip(f0.structure, f0.site_orbitals):
-        orb.setdefault(site.specie.symbol, list(labs))
-    thr = J.MIN_MODEL_WEIGHT if cfg.get("model_states_only") else 0.0
-    shells = dft["meta"].get("projected_shells")
-    if shells is None and conf["sources"].get("qe_projwfc"):        # a project read before the labels were kept
-        try:
-            sk = J.get_skfitter()
-            sym = [s["symbol"] for s in dft["meta"]["sites"]]
-            shells = {}
-            for atom, _, lab in sk.read_qe_projwfc_labels(conf["sources"]["qe_projwfc"]):
-                if 0 <= atom < len(sym):
-                    shells.setdefault(sym[atom], set()).add(lab)
-        except (OSError, ValueError):
-            shells = None
-    r = J.suggest_orbitals(dft, idx, orb, cutoff=args.cutoff, fermi_weight=fw, fermi_window=fwin,
-                           electrons_per_state=per_state, min_model_weight=thr, projected_shells=shells,
-                           extra_sites=cfg.get("extra_sites"))
-    sk = J.get_skfitter()
-    for ch in r["channels"]:                     # the orbital groups the crystal symmetry allows for each family
-        if ch["family"] in ("p", "d", "f"):
-            ch["symmetry"] = sk.symmetry_groups(f0.structure, ch["element"], ch["family"], float(cfg.get("symprec", 1e-3)))
-    extra = {}
-    for ch in r["channels"]:
-        if ch["in_model"] or max(ch["absolute"], ch["weighted"]) < args.cutoff:
-            continue
-        c2 = copy.deepcopy(cfg)
-        c2["orbital_config"] = {**orb, ch["element"]: orb.get(ch["element"], []) + [ch["family"]]}
-        try:
-            with J.captured(log):
-                extra[ch["channel"]] = len(J.build_fitter(c2, conf["output"])._get_param_keys()) - n0
-        except Exception as exc:  # noqa: BLE001 - report, do not stop the listing
-            extra[ch["channel"]] = f"n/a ({exc})"
-        ch["extra_parameters"] = extra[ch["channel"]]
+    try:
+        r = J.suggest(conf["cfg"], dft, conf["output"], conf["opts"], bands=args.bands, cutoff=args.cutoff,
+                      projwfc=conf["sources"].get("qe_projwfc"), log=log)
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from None
+    st = r.pop("setup")
+    orb, n0, fw, fwin, thr = st["model_orbitals"], st["n_params"], st["fermi_weight"], st["fermi_window"], \
+        st["min_model_weight"]
     _say(f"Orbital families of {conf['name']} over the fitted bands {r['bands'][0]}-{r['bands'][1]} at all {r['n_k']} "
          f"k-points (weights 1 + {fw - 1:g} exp(-(E/{fwin:g} eV)^2)):")
     _say(f"  in the model: {', '.join(r['model_channels']) or 'none'}; {n0} parameters")
@@ -675,14 +588,10 @@ def _suggest_orbitals(conf, args, dft, log):
              "the model's orbitals) left out, as in the fit")
     _say(f"  weight the model's orbitals cannot carry: {r['missing_average']:.3f} (weighted average per state), of "
          f"which {r['unassigned_average']:.3f} is on no atomic orbital (projection spilling)")
-    adv = J.fitter_moment_advice(f0)                    # advice from the DFT site moments (nothing changed)
-    if adv:
-        r["moment_advice"] = adv
-        for line in J.advice_lines(f0):
-            _say("  advice: " + line)
-    cls_lines = J.site_class_lines(f0)                  # site_classes = 'magnetic': the classes with their moments
+    for line in st["advice_lines"]:
+        _say("  advice: " + line)
+    cls_lines = st["site_class_lines"]
     if cls_lines:
-        r["site_classes"] = J.site_class_rows(f0)
         _say("  site classes: " + cls_lines[0])
         for line in cls_lines[1:]:
             _say("    " + line)
@@ -717,28 +626,14 @@ def _suggest_orbitals(conf, args, dft, log):
         if not add:
             _say(f"{m} >= {args.cutoff:g}: nothing to add")
             continue
-        new = {el: list(v) for el, v in orb.items()}
-        for c in add:
-            el, f = c.split()
-            new.setdefault(el, []).append(f)
         _say(f"{m} >= {args.cutoff:g}: add {', '.join(add)}")
-        _say(f"  {_toml_orbitals(new)}")
+        _say(f"  {_toml_orbitals(st['suggested_orbitals'][m])}")
     if r.get("unprojected_note"):
         _say("note: " + r["unprojected_note"])
-    split, mix = {}, []                          # the model's whole families split as the symmetry allows
-    sym = {(ch["element"], ch["family"]): ch.get("symmetry") for ch in r["channels"]}
-    for el, labs in orb.items():
-        out = []
-        for lab in labs:
-            sy = sym.get((el, lab)) if lab in ("p", "d", "f") else None
-            out += sy["groups"] if sy else [lab]
-            if sy and sy["mixing"] and el not in mix:
-                mix.append(el)
-        split[el] = out
-    if split != orb or mix:
+    if r.get("symmetry_split"):
+        split, mix = r["symmetry_split"]["orbitals"], r["symmetry_split"]["onsite_mixing"]
         _say("model with its shells split by symmetry:")
         _say(f"  {_toml_orbitals(split)}" + (f"\n  onsite_mixing = {json.dumps(mix)}" if mix else ""))
-        r["symmetry_split"] = {"orbitals": split, "onsite_mixing": mix}
     path = os.path.join(conf["output"], f"{conf['name']}_orbital_suggestions.json")
     os.makedirs(conf["output"], exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
@@ -846,42 +741,23 @@ def cmd_fit(conf, args, log):
 
 def _spin_band_outputs(conf, fitter, dft):
     """<name>_bands_spin.dat: DFT and tight-binding bands of a collinear magnet resolved by spin (sigma_z), for
-    altermagnetic or exchange splittings. The tight-binding states are sorted by the sign of <sigma_z>."""
+    altermagnetic or exchange splittings (workflow.spin_bands)."""
     import numpy as np
 
     from skfitter import workflow as J
-    if dft["E"].get("down") is None:
-        raise ConfigError("--spin needs a spin-polarised (collinear) DFT run with separate spin-up and spin-down bands")
-    if fitter.non_orthogonal or fitter.total_dim != 2 * fitter.base_dim:
-        raise ConfigError("--spin needs an orthogonal model with spin (magnetic orbitals)")
-    kc = np.asarray(fitter.kpoints, float)
-    H = fitter._tb_orthogonal_hamiltonians(kc)
-    N = fitter.base_dim
-    up, dn = [], []
-    for h in H:
-        w, v = np.linalg.eigh(h)
-        sz = np.sum(np.abs(v[:N]) ** 2, axis=0) - np.sum(np.abs(v[N:]) ** 2, axis=0)
-        up.append(np.sort(w[sz > 0])[:N])
-        dn.append(np.sort(w[sz <= 0])[:N])
-    nu, nd = min(map(len, up)), min(map(len, dn))
-    tu = np.array([u[:nu] for u in up])
-    td = np.array([d[:nd] for d in dn])
-    Eu, Ed = np.asarray(dft["E"]["up"], float), np.asarray(dft["E"]["down"], float)
-    if len(Eu) != len(kc):
-        raise ConfigError("the DFT path and the model's k-points differ (k_stride or a filtered path)")
     try:
-        seg = fitter._get_kpath_segments()
-    except Exception:  # noqa: BLE001
-        seg = []
-    ax = J.compute_path_axis(fitter.kpoints, seg)
-    x = np.asarray(ax["x"], float)
+        sb = J.spin_bands(fitter, dft)
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from None
+    Eu, Ed, tu, td = sb["dft_up"], sb["dft_down"], sb["tb_up"], sb["tb_down"]
     path = os.path.join(conf["output"], f"{conf['name']}_bands_spin.dat")
     head = (f"SKFitter spin-resolved bands of '{conf['name']}' (eV, relative to E_F); k-path ticks: "
-            + " ".join(f"{lab}={t:.5f}" for lab, t in zip(list(ax.get("tick_labels") or []), list(ax.get("ticks", []))))
+            + " ".join(f"{lab}={t:.5f}" for lab, t in zip(sb["tick_labels"], sb["ticks"]))
             + "\nk_distance(1/A) " + " ".join(f"dft_up_{i}" for i in range(Eu.shape[1]))
             + " " + " ".join(f"dft_dn_{i}" for i in range(Ed.shape[1]))
-            + " " + " ".join(f"tb_up_{i}" for i in range(nu)) + " " + " ".join(f"tb_dn_{i}" for i in range(nd)))
-    np.savetxt(path, np.column_stack([x, Eu, Ed, tu, td]), fmt="%.6f", header=head, encoding="utf-8")
+            + " " + " ".join(f"tb_up_{i}" for i in range(tu.shape[1])) + " "
+            + " ".join(f"tb_dn_{i}" for i in range(td.shape[1])))
+    np.savetxt(path, np.column_stack([sb["x"], Eu, Ed, tu, td]), fmt="%.6f", header=head, encoding="utf-8")
     return path
 
 
@@ -1287,20 +1163,10 @@ def cmd_confidence(conf, args, log):
     dft = _project(conf, log)
     r = _load_fit(conf, log)
     f = r["fitter"]
-    side = J.read_sidecar(conf["output"], conf["name"])
-    fitted_extra = bool((side.get("config") or {}).get("extra_data"))
-    test_index = side.get("extra_holdout_index")
-    notes = []
-    if fitted_extra and test_index is None and getattr(f, "extra", None):
-        test_index = f.extra.get("test_index")
-        notes.append("The fit's held-out k-points were not recorded (fit made before this version): the held-out set "
-                     "is chosen again by the current rule and may differ from the fit's.")
     dx = _load_extra_dft(conf, conf["output"], log)
     mesh = [int(x) for x in args.tail_mesh] * (3 if len(args.tail_mesh) == 1 else 1) if args.tail_mesh else None
-    rep = C.report(f, dft, dx, extra_fitted=fitted_extra, test_index=test_index, window=args.window, tail_mesh=mesh,
-                   erange=args.range)
-    rep["notes"] = notes + rep["notes"]
-    rep["name"] = conf["name"]
+    rep = J.confidence(f, dft, dx, project_dir=conf["output"], name=conf["name"], window=args.window, erange=args.range,
+                       tail_mesh=mesh)
     for line in C.summary_lines(rep):
         _say(line)
     tag = f"_range{args.range[0]:g}_{args.range[1]:g}" if args.range else ("" if args.window == 0.5 else f"_w{args.window:g}")
