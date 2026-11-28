@@ -4,7 +4,7 @@ title: "SKFitter"
 abstract: "Symmetry-resolved Slater-Koster tight-binding models fitted to DFT band structures, and their Berry-phase properties."
 type: software
 version: 1.1.4
-date-released: 2026-11-28
+date-released: 2026-11-29
 doi: 10.5281/zenodo.23719846
 license: AGPL-3.0-or-later
 repository-code: "https://github.com/sundeep-kapila/skfitter"

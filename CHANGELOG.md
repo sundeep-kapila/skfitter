@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.4 (2026-11-28)
+## 1.1.4 (2026-11-29)
 
 Licence change, API for front ends, and fixes S7, S9, S10. Backward compatible: 1.1.3 fits, configurations and
 files give the same results; the command line's output is unchanged apart from the notes below.
