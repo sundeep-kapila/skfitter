@@ -2,9 +2,12 @@
 #
 #   * Pushing a tag vX.Y.Z builds that commit, checks it, uploads it to TestPyPI, installs it back from TestPyPI, and
 #     then waits for the approval of the protected `pypi` environment before uploading to PyPI.
-#   * A tag made before this workflow existed (v1.1.4): push a branch release/vX.Y.Z that holds this file (e.g. from
-#     dev-1.1); the workflow builds the TAG vX.Y.Z (not the branch) and goes the same way: TestPyPI, then PyPI after
-#     approval. Reject the `pypi` approval to stop after the TestPyPI dry run.
+#   * A tag made before this workflow existed (v1.1.4, v1.0.0rc5): push a branch release/<tag> that holds this file
+#     (e.g. from dev-1.1); the workflow builds the TAG (not the branch) and goes the same way: TestPyPI, then PyPI
+#     after approval. Reject the `pypi` approval to stop after the TestPyPI dry run. Release candidates (vX.Y.ZrcN)
+#     become pre-releases on PyPI (pip installs them only when asked for: skfitter==1.0.0rc5 or --pre).
+#   * PyPI and TestPyPI only: no GitHub Release (which would trigger Zenodo), no tag, no commit, no push - the token
+#     is read-only (contents: read) and only the publish jobs get an OIDC token (id-token: write).
 #   * Run by hand (Actions -> release -> Run workflow) once this file is on the default branch: input `tag`, and
 #     `target` testpypi (the dry run only) or pypi. (GitHub offers workflow_dispatch only for workflows on the
 #     default branch; SKFitter's default branch, main, stays at 1.0.0rc5 for now.)
@@ -15,8 +18,8 @@ name: release
 
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
-    branches: ["release/v[0-9]+.[0-9]+.[0-9]+"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+rc[0-9]+"]
+    branches: ["release/v[0-9]+.[0-9]+.[0-9]+", "release/v[0-9]+.[0-9]+.[0-9]+rc[0-9]+"]
   workflow_dispatch:
     inputs:
       tag:
@@ -69,7 +72,7 @@ jobs:
           tag = os.environ["TAG"]
           text = open("src/skfitter/__init__.py", encoding="utf-8").read()
           version = re.search(r'^__version__ = "([^"]+)"', text, re.M).group(1)
-          if not re.fullmatch(r"v\d+\.\d+\.\d+", tag) or tag[1:] != version:
+          if not re.fullmatch(r"v\d+\.\d+\.\d+(rc\d+)?", tag) or tag[1:] != version:
               raise SystemExit(f"tag {tag} does not match __version__ {version}")
           with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
               fh.write(f"version={version}\n")
@@ -91,7 +94,9 @@ jobs:
           deps = [l for l in meta.splitlines() if l.startswith("Requires-Dist:")]
           bad = [d for d in deps if "@" in d or "://" in d]
           assert not bad, f"URL / git dependencies cannot go to PyPI: {bad}"
-          assert "License-Expression: AGPL-3.0-or-later" in meta, "licence metadata"
+          lic = [l for l in meta.splitlines() if l.startswith("License-Expression:")]
+          assert lic and lic[0].split(":", 1)[1].strip() in ("AGPL-3.0-only", "AGPL-3.0-or-later"), f"licence: {lic}"
+          print(lic[0])
           print("\n".join(deps))
           PY
       - name: Install the wheel in a clean environment and run a fit check
