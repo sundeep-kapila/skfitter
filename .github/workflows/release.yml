@@ -6,6 +6,8 @@
 #     (e.g. from dev-1.1); the workflow builds the TAG (not the branch) and goes the same way: TestPyPI, then PyPI
 #     after approval. Reject the `pypi` approval to stop after the TestPyPI dry run. Release candidates (vX.Y.ZrcN)
 #     become pre-releases on PyPI (pip installs them only when asked for: skfitter==1.0.0rc5 or --pre).
+#   * The PyPI job runs only after pypi-guard has checked that the `pypi` environment has a required reviewer and no
+#     administrator bypass, and then waits for that reviewer's approval.
 #   * PyPI and TestPyPI only: no GitHub Release (which would trigger Zenodo), no tag, no commit, no push - the token
 #     is read-only (contents: read) and only the publish jobs get an OIDC token (id-token: write).
 #   * Run by hand (Actions -> release -> Run workflow) once this file is on the default branch: input `tag`, and
@@ -144,8 +146,46 @@ jobs:
           done
           /tmp/t/bin/skfitter --version | grep -F "$VERSION"
 
-  pypi:
+  pypi-guard:
+    # Refuse to publish unless the `pypi` environment really makes the job wait for a person: at least one required
+    # reviewer and no administrator bypass. (On 4 Dec 2026 both uploads went straight to PyPI because the reviewer
+    # had not been saved.) A read failure counts as unprotected.
     needs: [build, testpypi]
+    if: github.event_name == 'push' || inputs.target == 'pypi'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - name: The pypi environment requires a reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/environments/pypi" -o env.json \
+            || { echo "::error::cannot read the pypi environment's settings: not publishing"; exit 1; }
+          python3 - <<'PY'
+          import json
+          env = json.load(open("env.json"))
+          rules = env.get("protection_rules") or []
+          reviewers = [r for rule in rules if rule.get("type") == "required_reviewers"
+                       for r in (rule.get("reviewers") or [])]
+          problems = []
+          if not reviewers:
+              problems.append("no required reviewer")
+          if env.get("can_admins_bypass", True):
+              problems.append("administrators may bypass the protection")
+          if problems:
+              print("::error::the pypi environment is not protected (" + "; ".join(problems) + "): not publishing. "
+                    "Settings -> Environments -> pypi: add a required reviewer and turn off 'Allow administrators to "
+                    "bypass configured protection rules'.")
+              raise SystemExit(1)
+          names = [(r.get("reviewer") or {}).get("login") or (r.get("reviewer") or {}).get("name") for r in reviewers]
+          print("pypi environment: required reviewers", ", ".join(map(str, names)), "; no administrator bypass")
+          PY
+
+  pypi:
+    needs: [build, testpypi, pypi-guard]
     if: github.event_name == 'push' || inputs.target == 'pypi'
     runs-on: ubuntu-latest
     environment:
