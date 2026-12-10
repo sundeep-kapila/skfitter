@@ -52,7 +52,7 @@ WANNIER = ["export", "read_hr", "write_hr", "write_tb", "write_centres", "write_
            # 1.1.4: S9 export mesh, S10 even Fermi grid
            "kernel_of", "hr_blocks", "band_rms_near_fermi", "auto_blocks", "default_mesh", "periodic_axes",
            "periodic_mesh", "AUTO_MESHES", "uniform_energies", "run_wannierberri", "wannierberri_status"]
-CONFIDENCE = ["report", "summary_lines"]
+CONFIDENCE = ["report", "summary_lines", "fitter_bands", "dft_states"]
 
 # keyword parameters the callers pass (a subset: new ones may be added, these must stay)
 SIGNATURES = {

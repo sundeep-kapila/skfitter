@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.5 (2026-12-10)
+
+Fix for `skfitter confidence` on compensated magnets. Fits, configurations and files give the same results as 1.1.4
+(the `check` numbers of the eight examples are unchanged).
+
+- `skfitter confidence` (and `workflow.confidence`) crashed with an IndexError in `confidence.dft_states` on a
+  compensated antiferromagnet modelled with both spin channels (`site_classes = "magnetic"`; e.g. NiO, NiO with
+  vacancies): the DFT data keep one channel (up and down bands equal), while the fitted window indexes the
+  spin-doubled band list the fit uses. New `confidence.fitter_bands` aligns the single channel with that list (band j
+  of the doubled list is band j // 2) for the DFT energies and projections of M3 / M4, the finer-channel weights and
+  the off-path bands of M1 / M2. Tested on a compensated MnTe-like toy and on the NiO 3 % V_O Stoner fit (186.23 meV;
+  confidence now runs: M3 median 0.08).
+
 ## 1.1.4 (2026-11-29)
 
 Licence change, API for front ends, and fixes S7, S9, S10. Backward compatible: 1.1.3 fits, configurations and

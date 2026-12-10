@@ -91,3 +91,41 @@ def test_non_magnetic_and_soc_data_are_unchanged():
     F._all_dft_energies = np.zeros((2, 12))                                 # doubled list, but the data carry down
     assert np.array_equal(fitter_bands(F(), a, {"E": {"up": a, "down": a}}), a)
     assert fitter_bands(F(), a).shape == (2, 12)
+
+
+def _nio3():
+    import test_fixes_113 as T
+    return T.NIO3_ZIP, T.NIO3_FIT
+
+
+@pytest.mark.skipif(not all(os.path.isfile(p) for p in _nio3()), reason="NiO 3% V_O data / fit not available")
+def test_nio_3pct_stoner_fit_confidence(tmp_path):
+    """The NiO 3 % V_O cell (compensated, 764 states, both channels): confidence runs on the CLI's Stoner fit."""
+    import zipfile
+
+    from skfitter import confidence as C, workflow as J
+    from skfitter.core import SKFitter
+    zpath, fit = _nio3()
+    files = {}
+    with zipfile.ZipFile(zpath) as z:
+        for n in z.namelist():
+            for suf in ("_qe_bands.xml", "_qe_bands.in", "_qe_scf.out", "_qe_projwfc_up"):
+                if n.endswith(suf):
+                    files[suf] = str(tmp_path / os.path.basename(n))
+                    with open(files[suf], "wb") as fh:
+                        fh.write(z.read(n))
+    q = lambda *a, **k: None                                                       # noqa: E731
+    with J.captured(q):
+        f = SKFitter(dft_code="espresso", qe_xml_path=files["_qe_bands.xml"], qe_bands_input=files["_qe_bands.in"],
+                     qe_scf_path=files["_qe_scf.out"],
+                     orbital_config={"Ni": ["s", "d_t2g", "d_eg", "p"], "O": ["p"], "X": ["s"]},
+                     magnetic_orbitals={"Ni": ["s", "d_t2g", "d_eg"]}, n_bands_below=444, n_bands_above=260,
+                     n_neighbors=5, hopping_mode="shell", extra_sites={"X": [[0.25, 0.0, 0.0]]}, include_soc=False,
+                     site_classes="magnetic", exchange="stoner", stoner_orbitals={"Ni": ["d_t2g", "d_eg"]})
+        assert f.load_optimised_params(param_file=fit, strict=True, verbose=False)
+        dft = J.load_dft_espresso(files["_qe_bands.xml"], files["_qe_bands.in"], files["_qe_scf.out"],
+                                  files["_qe_projwfc_up"], log=q)
+    assert dft["E"]["down"] is None and f._all_dft_energies.shape[1] == 2 * np.shape(dft["E"]["up"])[1]
+    rep = J.confidence(f, dft)
+    m3 = rep["metrics"]["M3"]
+    assert C.summary_lines(rep) and m3
