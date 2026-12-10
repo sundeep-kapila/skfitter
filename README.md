@@ -83,7 +83,7 @@ type = "shc"
 nk = [40, 40, 10]
 ```
 
-The full list of keys is in [docs/manual.md](docs/manual.md).
+The full list of keys is in [docs/manual.md](https://github.com/sundeep-kapila/skfitter/blob/v1.1.5/docs/manual.md).
 
 ## Outputs
 
@@ -151,18 +151,18 @@ Copyright (C) 2026 Indian Institute of Technology, Bombay.
 
 The SKFitter program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero
 General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
-option) any later version (AGPL-3.0-or-later), see [LICENSE](LICENSE). It is distributed in the hope that it will be
+option) any later version (AGPL-3.0-or-later), see [LICENSE](https://github.com/sundeep-kapila/skfitter/blob/v1.1.5/LICENSE). It is distributed in the hope that it will be
 useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR
 PURPOSE. If you let others use a modified version over a network, the licence asks you to offer them its source code.
 
 For use under other terms, a commercial licence is available from IIT Bombay, the copyright holder: contact
 support@prayoga-qp.in.
 
-Authors: Sundeep Kapila, Bhaskaran Muralidharan and Satadeep Bhattacharjee ([AUTHORS.md](AUTHORS.md),
-[CITATION.cff](CITATION.cff)).
+Authors: Sundeep Kapila, Bhaskaran Muralidharan and Satadeep Bhattacharjee ([AUTHORS.md](https://github.com/sundeep-kapila/skfitter/blob/v1.1.5/AUTHORS.md),
+[CITATION.cff](https://github.com/sundeep-kapila/skfitter/blob/v1.1.5/CITATION.cff)).
 
 The DFT data and configurations of the examples (`examples/`) and the test data (`tests/data/`) are licensed under
 the Creative Commons Attribution 4.0 International licence (CC BY 4.0), see
-[examples/LICENSE.md](examples/LICENSE.md). The bundled DFTB parameter sets keep their CC BY-SA 4.0 licence
+[examples/LICENSE.md](https://github.com/sundeep-kapila/skfitter/blob/v1.1.5/examples/LICENSE.md). The bundled DFTB parameter sets keep their CC BY-SA 4.0 licence
 (`src/skfitter/data/param_sets/`), and the reference curves in `paper/reference_data/` are digitized from the
 publications cited there.

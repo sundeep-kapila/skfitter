@@ -12,6 +12,14 @@ Fix for `skfitter confidence` on compensated magnets. Fits, configurations and f
   of the doubled list is band j // 2) for the DFT energies and projections of M3 / M4, the finer-channel weights and
   the off-path bands of M1 / M2. Tested on a compensated MnTe-like toy and on the NiO 3 % V_O Stoner fit (186.23 meV;
   confidence now runs: M3 median 0.08).
+- README (the PyPI page): the links to the manual, LICENSE, AUTHORS.md, CITATION.cff and the data licence are
+  absolute GitHub links pinned to the release tag (`…/blob/v1.1.5/…`), so they open from pypi.org; a test keeps them
+  absolute, pinned to `__version__` and pointing at files that exist.
+- API stability test: the further SKFitter names PRAYOGA uses - `workflow.error_report`, `load_dft_espresso`,
+  `sidecar_path`, `core.angular_momentum_matrices`, `check_soc_orbitals(..., family_map)`, `skfitter.spin_texture`
+  (`SpinError`, `read_qe`, `check_against`, `summary`), the SKFitter methods `_prepare_fast_model`, `_model_spins`,
+  `_spin_degenerate_factor`, `fit_error_report`, `_symmetry_k_indices`, the class tables `FAMILY_MAP` /
+  `SUB_ORBITALS`, and the spin-band view's fast-model keys and array shapes (graphene example).
 
 ## 1.1.4 (2026-11-29)
 

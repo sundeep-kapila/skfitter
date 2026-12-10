@@ -29,6 +29,7 @@ WORKFLOW = """
     moment_advice fitter_moment_advice advice_lines exchange_lines magnetic_from_moments magnetic_possible
     model_magnetic dft_window
     fit_report suggest spin_bands confidence at_bounds
+    error_report load_dft_espresso sidecar_path
 """.split()
 STRUCTURE = ["neighbour_view", "param_map", "structure_view"]
 CORE = ["SKFitter", "normalise_extra_sites", "migrate_legacy_keys", "has_legacy_hoppings", "convert_legacy_hoppings",
@@ -37,14 +38,23 @@ CORE = ["SKFitter", "normalise_extra_sites", "migrate_legacy_keys", "has_legacy_
         "magnetic_site_classes", "snap_moments", "class_exchange_key", "global_exchange_key", "expand_global_exchange",
         "normalise_site_classes", "normalise_exchange", "read_vasp_outcar_moments", "DEFAULT_MOMENT_TOL",
         "SITE_CLASS_MODES", "EXCHANGE_MODES", "check_soc_orbitals", "stoner_key", "stoner_global_key",
-        "magnetism_from_moments", "MAGNETIC_MOMENT_MIN", "soc_key"]
+        "magnetism_from_moments", "MAGNETIC_MOMENT_MIN", "soc_key",
+        # 1.1.5: prayoga_tb.orbitals (f-shell L matrices)
+        "angular_momentum_matrices"]
 # SKFitter methods used by PRAYOGA (prayoga_tb/sk.py on a SKFitter made with __new__, the server) and the CLI
 SKFITTER_METHODS = ["convert_legacy_params", "build_hamiltonian", "_get_param_keys", "_get_submatrix_hopping",
                     "_pair_shells", "_kpath_pieces", "_get_kpath_segments", "split_start", "load_optimised_params",
                     "read_param_file", "site_class_table", "class_moments", "class_start",
                     "_compute_tb_bands", "_param_vec_to_dict", "shell_start_from_decay", "exchange_table",
                     "stoner_class_deltas", "set_exchange", "align_saved_settings", "_onsite_static_matrices",
-                    "_fast_H_S", "_fast_bands"]
+                    "_fast_H_S", "_fast_bands",
+                    # 1.1.5: PRAYOGA's spin-band view, fit summary and tools/qe_soc_metals
+                    "_prepare_fast_model", "_model_spins", "_spin_degenerate_factor", "fit_error_report",
+                    "_symmetry_k_indices"]
+# class attributes PRAYOGA reads (prayoga_tb.sk: SUB_ORBITALS[sub]["dim"], FAMILY_MAP[sub]; the server's SOC check)
+SKFITTER_CLASS_ATTRS = ["FAMILY_MAP", "SUB_ORBITALS"]
+# skfitter.spin_texture: the server reads an uploaded bands.x spin texture with it
+SPIN_TEXTURE = ["SpinError", "read_qe", "check_against", "summary"]
 PARAMS = ["bundled_sets", "all_sets", "model_environment", "summary", "load_file", "save_file", "starting_values", "preview",
           "import_files", "empty_set", "edit_onsite", "ParamSetError", "Z_OF"]
 MODEL = ["SKModel", "TBModel", "load_model", "model_from_dict", "MODEL_SUFFIX", "SK_FORMAT", "TB_FORMAT"]
@@ -76,6 +86,17 @@ SIGNATURES = {
     ("workflow", "magnetic_from_moments"): ["meta"],
     ("core", "magnetic_site_classes"): ["structure", "moments", "symprec", "moment_tol"],
     ("workflow", "update_sidecar"): ["project_dir", "seed"],
+    # 1.1.5: further names PRAYOGA calls
+    ("workflow", "load_dft_espresso"): ["xml_path", "bands_input", "scf_path", "projwfc_path", "log"],
+    ("workflow", "sidecar_path"): ["project_dir", "seed"],
+    ("workflow", "error_report"): ["fitter"],
+    ("core", "check_soc_orbitals"): ["soc_orbitals", "orbital_config", "family_map"],
+    ("core", "SKFitter.fit_error_report"): ["fermi_window"],
+    ("core", "SKFitter._model_spins"): ["params", "phase"],
+    ("core", "SKFitter._spin_degenerate_factor"): ["w"],
+    ("spin_texture", "read_qe"): ["energies_path"],
+    ("spin_texture", "check_against"): ["st", "energies_eV"],
+    ("spin_texture", "summary"): ["st", "fermi_eV"],
     # 1.1.4 (S8): what the command line shows, for front ends
     ("workflow", "fit_report"): ["fitter", "result", "wall", "name"],
     ("workflow", "suggest"): ["cfg", "dft", "project_dir", "opts", "bands", "cutoff", "projwfc", "log"],
@@ -98,14 +119,14 @@ SIGNATURES = {
 
 
 def _mods():
-    from skfitter import confidence, core, model, params, structure, wannier, workflow
+    from skfitter import confidence, core, model, params, spin_texture, structure, wannier, workflow
     return {"workflow": workflow, "structure": structure, "core": core, "model": model, "wannier": wannier,
-            "confidence": confidence, "params": params}
+            "confidence": confidence, "params": params, "spin_texture": spin_texture}
 
 
 @pytest.mark.parametrize("module, names", [("workflow", WORKFLOW), ("structure", STRUCTURE), ("core", CORE),
                                            ("model", MODEL), ("wannier", WANNIER), ("confidence", CONFIDENCE),
-                                           ("params", PARAMS)])
+                                           ("params", PARAMS), ("spin_texture", SPIN_TEXTURE)])
 def test_names_exist(module, names):
     mod = _mods()[module]
     missing = [n for n in names if not hasattr(mod, n)]
@@ -116,6 +137,34 @@ def test_skfitter_methods():
     from skfitter.core import SKFitter
     assert not [n for n in SKFITTER_METHODS if not callable(getattr(SKFitter, n, None))]
     assert _mods()["model"].SKModel.from_fitter
+    assert not [n for n in SKFITTER_CLASS_ATTRS if not isinstance(getattr(SKFitter, n, None), dict)]
+    assert all(isinstance(v["dim"], int) for v in SKFitter.SUB_ORBITALS.values())
+    assert all(sub in SKFitter.FAMILY_MAP for sub in SKFitter.SUB_ORBITALS)
+
+
+def test_spin_band_view_internals(tmp_path):
+    """PRAYOGA's spin-band view on a spin-orbit model: the fast model's D, N and phase_full, _model_spins(params,
+    phase) -> (all energies, <sigma> of the target bands), _spin_degenerate_factor(energies), target_dft_bands / target_tb_band_indices, and
+    fit_error_report(fermi_window=)['near_fermi'] (graphene example, its reference fit)."""
+    import shutil
+
+    import numpy as np
+    from skfitter import cli
+    d = tmp_path / "graphene"
+    shutil.copytree(_paths.ROOT + "/examples/graphene", d)
+    (d / "out").mkdir()
+    shutil.copy(d / "reference" / "graphene_fit.json", d / "out" / "graphene_fit.json")
+    conf = cli.load_config(str(d / "skfitter.toml"))
+    f = cli._load_fit(conf, cli._quiet)["fitter"]
+    fm = f._prepare_fast_model()
+    assert fm["D"] == 2 * fm["N"] and "phase_full" in fm
+    w, sm = f._model_spins(f.opt_params, fm["phase_full"])
+    w, sm, n_t = np.asarray(w), np.asarray(sm), len(list(f.target_tb_band_indices))
+    assert w.shape == (len(f.kpoints), fm["D"])                     # all eigenvalues
+    assert sm.shape == (len(f.kpoints), n_t, 3)                     # <sigma> of the target bands
+    assert np.asarray(f._spin_degenerate_factor(w)).shape == sm.shape[:2]
+    assert np.asarray(f.target_dft_bands).shape[1] == len(list(f.target_tb_band_indices))
+    assert np.isfinite(float(f.fit_error_report(fermi_window=1.0)["near_fermi"]))
 
 
 @pytest.mark.parametrize("where, params", list(SIGNATURES.items()))
