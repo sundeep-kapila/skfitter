@@ -249,11 +249,11 @@ def dft_fine_weights(fitter, dft, mode, fchans):
     sym = [s["symbol"] for s in meta["sites"]]
     idx = list(fitter.target_indices)
     if mode == "jmj":
-        P = np.asarray(dft["Pjm"]["up"], float)[:, idx]
+        P = fitter_bands(fitter, dft["Pjm"]["up"], dft)[:, idx]
         cols = [tuple(c) for c in meta["jm_cols"]]
         get = lambda ch: [cols.index(ch[1:])] if ch[1:] in cols else []
     else:
-        P = np.asarray(dft["P"]["up"], float)[:, idx]
+        P = fitter_bands(fitter, dft["P"]["up"], dft)[:, idx]
         names = meta["orbital_names"]
         get = lambda ch: [names.index(x) for x in SUB_TO_PROJ.get(ch[1], []) if x in names]
     C = np.zeros((P.shape[0], P.shape[1], len(fchans)))
@@ -286,6 +286,25 @@ def projectable_channels(chans, *dfts):
     return np.array([c not in bad for c in chans]), unproj
 
 
+def fitter_bands(fitter, arr, dft=None):
+    """A DFT array over bands (n_k, n_bands, ...) of one channel, aligned with the fitter's band list: a compensated
+    magnet modelled with both spin channels (site_classes = "magnetic"; up and down bands equal, so the data keep one
+    channel) is fitted to the spin-doubled list sort(up + down), in which band j is band j // 2 of the single channel;
+    np.repeat(arr, 2, axis=1) gives that list, so fitter.target_indices index it as they index the fit. ``dft``: the
+    data dict the array comes from; when it holds a separate spin-down channel nothing is doubled."""
+    arr = np.asarray(arr, float)
+    if not getattr(fitter, "is_magnetic", False) or getattr(fitter, "include_soc", False):
+        return arr
+    if dft is not None and (dft.get("E") or {}).get("down") is not None:
+        return arr
+    nb = arr.shape[1]
+    allE = getattr(fitter, "_all_dft_energies", None)
+    n_all = np.asarray(allE).shape[1] if allE is not None and np.ndim(allE) == 2 else None
+    idx = list(getattr(fitter, "target_indices", []) or [])
+    doubled = (n_all == 2 * nb) if n_all is not None else bool(idx) and nb <= max(idx) < 2 * nb
+    return np.repeat(arr, 2, axis=1) if doubled else arr
+
+
 def dft_states(fitter, dft, chans):
     """DFT energies (n_k, nb) of the fitted window and the weights on the model's channels (normalised to them),
     the weight on all model channels and the total projected weight, from a data dict with projections (P)."""
@@ -295,8 +314,8 @@ def dft_states(fitter, dft, chans):
         return None
     if dft["E"].get("down") is not None:
         raise ValueError("orbital character: collinear spin-polarised data are not supported yet")
-    E = np.asarray(dft["E"]["up"], float)
-    Pa = np.asarray(P["up"], float)                             # (k, bands, sites, families)
+    E = fitter_bands(fitter, dft["E"]["up"], dft)
+    Pa = fitter_bands(fitter, P["up"], dft)                     # (k, bands, sites, families)
     sym = [s["symbol"] for s in meta["sites"]]
     fam = meta.get("family_cols") or {}
     idx = list(fitter.target_indices)
@@ -453,7 +472,7 @@ def report(fitter, dft_path, dft_extra=None, extra_fitted=False, test_index=None
                                     "points (refit with [dft.extra] holdout > 0).")
         else:
             mask = np.ones(n, bool)
-        Ex_all = np.asarray(dft_extra["E"]["up"], float)[:, list(fitter.target_indices)]
+        Ex_all = fitter_bands(fitter, dft_extra["E"]["up"], dft_extra)[:, list(fitter.target_indices)]
         if mask.any():
             Etb_x, Ctb_x = model_states(fitter, kx[mask], chans, row_chan)
             Edft_x = Ex_all[mask]
