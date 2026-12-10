@@ -6,7 +6,6 @@ spin-doubled sort(up + down) and target_indices index it; the confidence checks 
 confidence.fitter_bands (band j of the doubled list = band j // 2). Toy: the MnTe example with its spin-down
 eigenvalues replaced by the spin-up ones (a compensated MnTe-like magnet; Mn moments +-m from its SCF output)."""
 import os
-import shutil
 
 import numpy as np
 import pytest
@@ -29,7 +28,7 @@ def compensated(tmp_path_factory):
     mp = pytest.MonkeyPatch()
     mp.setattr(core, "read_qe_xml", equal_spins)
     d = tmp_path_factory.mktemp("comp") / "mnte"
-    shutil.copytree(os.path.join(_paths.ROOT, "examples", "mnte"), d)
+    _paths.copy_example("mnte", d)
     p = d / "skfitter.toml"
     p.write_text(p.read_text(encoding="utf-8").replace('eta = 2.5', 'eta = 2.5\nsite_classes = "magnetic"'),
                  encoding="utf-8")

@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import sys
 
 import pytest
 
@@ -255,10 +256,9 @@ def test_project_lock(tmp_path):
 
 def test_check_reproduces_the_reference(tmp_path):
     """skfitter check on the graphene example: the published parameters give the reference errors."""
-    import shutil
     from skfitter.cli import main
     d = tmp_path / "graphene"
-    shutil.copytree(os.path.join(_paths.ROOT, "examples", "graphene"), d)
+    _paths.copy_example("graphene", d)
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         code = main(["check", str(d / "skfitter.toml")])
@@ -271,12 +271,17 @@ def test_ctrl_c_requests_a_stop_then_aborts():
     """First Ctrl+C during a fit asks the fit to stop and save; a second one aborts."""
     import pytest as _pt
     from skfitter.cli import _CtrlCStop
-    s = _CtrlCStop()
-    assert not s()
-    s._handler(2, None)
-    assert s()
-    with _pt.raises(KeyboardInterrupt):
+    console = io.StringIO()                  # the handler writes to sys.__stdout__ (the real console, past pytest's
+    #                                          capture): keep its message out of the test run's own output
+    with _pt.MonkeyPatch.context() as mp:
+        mp.setattr(sys, "__stdout__", console)
+        s = _CtrlCStop()
+        assert not s()
         s._handler(2, None)
+        assert s()
+        with _pt.raises(KeyboardInterrupt):
+            s._handler(2, None)
+    assert "Ctrl+C: stopping" in console.getvalue()
 
 
 def test_gap_weight_keys(config, tmp_path):

@@ -8,7 +8,6 @@ import json
 import os
 import shutil
 
-import numpy as np
 import pytest
 
 import _paths
@@ -18,7 +17,7 @@ pytestmark = pytest.mark.skipif(not _paths.HAS_SCIENCE, reason="needs the SKFitt
 
 def _example(tmp_path, name):
     d = tmp_path / name
-    shutil.copytree(os.path.join(_paths.ROOT, "examples", name), d)
+    _paths.copy_example(name, d)
     (d / "out").mkdir(exist_ok=True)
     shutil.copy(d / "reference" / f"{name}_fit.json", d / "out" / f"{name}_fit.json")
     from skfitter import cli

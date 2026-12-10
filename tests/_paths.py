@@ -71,3 +71,12 @@ def example_dir(example_id: str) -> str:
     if not gz:
         return folder
     return os.path.dirname(example_file(example_id, gz[0][:-3]))
+
+
+def copy_example(name: str, dest) -> str:
+    """Copy examples/<name> to ``dest`` without its outputs (out/, out_*/: a local run's DFT cache, fits and plots),
+    so a test reads the DFT files themselves, whatever was run in the checkout before."""
+    import shutil
+    shutil.copytree(os.path.join(ROOT, "examples", name), dest,
+                    ignore=shutil.ignore_patterns("out", "out_*", "dft_cache.npz", "__pycache__"))
+    return str(dest)

@@ -75,7 +75,6 @@ SIGNATURES = {
     ("structure", "neighbour_view"): ["meta", "cfg"],
     ("core", "SKFitter"): ["site_classes", "exchange", "moment_tol", "site_moments", "moment_signs", "extra_sites",
                            "stoner_orbitals"],
-    ("core", "check_soc_orbitals"): ["soc_orbitals"],
     ("core", "expand_global_exchange"): ["values", "keys"],
     ("core", "SKFitter.shell_start_from_decay"): ["params", "fixed_eta"],
     ("core", "SKFitter.load_optimised_params"): ["param_file", "strict"],
@@ -151,7 +150,7 @@ def test_spin_band_view_internals(tmp_path):
     import numpy as np
     from skfitter import cli
     d = tmp_path / "graphene"
-    shutil.copytree(_paths.ROOT + "/examples/graphene", d)
+    _paths.copy_example("graphene", d)
     (d / "out").mkdir()
     shutil.copy(d / "reference" / "graphene_fit.json", d / "out" / "graphene_fit.json")
     conf = cli.load_config(str(d / "skfitter.toml"))
